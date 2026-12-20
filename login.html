@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#203d35">
+  <title>登录 · 地城行者</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="{{ url_for('static', filename='auth.js') }}" defer></script>
+</head>
+<body class="auth-page">
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="地城行者首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 44" fill="none"><path d="M20 2 37 12v20L20 42 3 32V12L20 2Z" stroke="currentColor" stroke-width="1.8"/><path d="m20 2-9 15 9 17 9-17L20 2Zm-9 15h18M3 12l8 5-8 15m34-20-8 5 8 15M3 32l17 2 17-2M20 34v8" stroke="currentColor" stroke-width="1.2"/></svg>
+        </span>
+        <span><strong>地城行者</strong><small>DUNGEON WALKER</small></span>
+      </a>
+      <div class="header-context"><span class="context-dot" aria-hidden="true"></span>冒险者档案馆</div>
+    </div>
+  </header>
+
+  <main class="auth-shell">
+    <section class="auth-hero" aria-label="地城行者介绍">
+      <p class="eyebrow">ENTER THE ADVENTURE</p>
+      <h1>让你的故事<br><span>从一枚骰子开始。</span></h1>
+      <p>登录你的冒险者档案，继续旅程，或为下一场冒险创建新的角色。</p>
+      <div class="auth-rune" aria-hidden="true"><span>✦</span><b>DW</b><small>ARCHIVE</small></div>
+    </section>
+
+    <section class="auth-card" aria-label="账号登录">
+      <div class="auth-card-head">
+        <p class="eyebrow" id="auth-eyebrow">WELCOME BACK</p>
+        <h2 id="auth-title">登录</h2>
+        <p id="auth-subtitle">进入你的冒险者档案</p>
+      </div>
+      <div id="auth-status" class="global-status" role="alert" aria-live="polite"></div>
+      <form id="auth-form" novalidate>
+        <label class="field"><span class="field-label">账号</span><input class="text-input" id="username" name="username" autocomplete="username" placeholder="输入账号" required minlength="3" maxlength="24"></label>
+        <label class="field"><span class="field-label">密码</span><input class="text-input" id="password" name="password" type="password" autocomplete="current-password" placeholder="输入密码" required minlength="6" maxlength="128"></label>
+        <button class="button button-primary auth-submit" type="submit" id="auth-submit">登录 <span aria-hidden="true">→</span></button>
+      </form>
+      <p class="auth-switch"><span id="auth-switch-text">还没有账号？</span><button type="button" id="auth-switch">立即注册</button></p>
+      <p class="auth-note">账号用于保存你的角色和冒险进度，每个账号可创建 3 个角色。</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#203d35">
+  <title>我的角色 · 地城行者</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script src="{{ url_for('static', filename='account.js') }}" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/characters" aria-label="地城行者角色页">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 44" fill="none"><path d="M20 2 37 12v20L20 42 3 32V12L20 2Z" stroke="currentColor" stroke-width="1.8"/><path d="m20 2-9 15 9 17 9-17L20 2Zm-9 15h18M3 12l8 5-8 15m34-20-8 5 8 15M3 32l17 2 17-2M20 34v8" stroke="currentColor" stroke-width="1.2"/></svg></span>
+        <span><strong>地城行者</strong><small>DUNGEON WALKER</small></span>
+      </a>
+      <div class="account-header"><span class="account-name">{{ user.username }}</span><button type="button" class="text-button" id="logout-button">退出登录</button></div>
+    </div>
+  </header>
+
+  <main class="page-container account-page">
+    <div class="page-intro account-intro">
+      <div>
+        <p class="eyebrow">ADVENTURER ARCHIVE</p>
+        <h1>你的角色，<span>你的故事。</span></h1>
+        <p class="intro-description">选择一位冒险者继续旅程，或在空余栏位创建新的角色。</p>
+      </div>
+      <div class="intro-stamp" aria-hidden="true"><span>角色栏位</span><strong>{{ characters|length }}/{{ max_characters }}</strong><small>ADVENTURERS</small></div>
+    </div>
+
+    <div id="account-status" class="global-status" role="status" aria-live="polite"></div>
+    <section class="character-slots" aria-label="我的角色栏位">
+      {% for slot in range(max_characters) %}
+        {% set character = characters[slot] if slot < characters|length else none %}
+        <article class="character-slot{% if not character %} empty{% endif %}">
+          <div class="slot-topline">
+            <span class="slot-number">角色栏位 {{ '%02d' % (slot + 1) }}</span>
+            <span class="slot-state">{{ '已创建' if character else '空闲' }}</span>
+            {% if character %}
+              <button type="button" class="slot-delete" data-character-id="{{ character.id }}" aria-label="删除角色「{{ character.name }}」" aria-haspopup="dialog">
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+                </svg>
+                删除角色
+              </button>
+            {% endif %}
+          </div>
+          {% if character %}
+            <div class="slot-content">
+              <h2>{{ character.name }}</h2>
+              <div class="slot-class-level">
+                <p class="slot-class">{{ character.class_name }}</p>
+                <p class="eyebrow">LEVEL {{ character.level }}</p>
+              </div>
+              <p class="slot-summary">{{ character.species_name }} · {{ character.background_name }}</p>
+              {% set hp = character.derived.get('hit_points') or {} %}
+              <div class="slot-stats">
+                <div class="slot-stat">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 21 3.7 12.8C-2.4 6.5 6.2-1.2 12 5.6 17.8-1.2 26.4 6.5 20.3 12.8Z"/>
+                  </svg>
+                  生命值
+                  <strong>{{ hp.current if hp.current is number else '—' }} / {{ hp.maximum if hp.maximum is number else '—' }}</strong>
+                </div>
+                {% if hp.current is number and hp.maximum is number and hp.maximum > 0 %}
+                  <progress class="slot-hp" value="{{ hp.current }}" max="{{ hp.maximum }}" aria-label="生命值"></progress>
+                {% endif %}
+                <div class="slot-stat slot-region">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/>
+                    <circle cx="12" cy="10" r="2.6"/>
+                  </svg>
+                  冒险地区
+                  <strong>{{ character.adventure_region | default('') }}</strong>
+                </div>
+              </div>
+            </div>
+            <div class="slot-actions"><button type="button" class="button button-secondary slot-details" data-character-id="{{ character.id }}">查看角色</button><a class="button button-primary" href="{{ url_for('pages.game_page', character_id=character.id) }}">继续冒险 <span aria-hidden="true">→</span></a></div>
+          {% else %}
+            <div class="slot-empty"><div class="slot-plus" aria-hidden="true">＋</div><h2>空的冒险者栏位</h2><p>创建一位新的 1 级冒险者，开始你的下一段旅程。</p><a class="button button-primary" href="/characters/new">创建角色 <span aria-hidden="true">✦</span></a></div>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </section>
+    <footer class="page-footer"><span>地城行者 · 冒险者档案</span><p>每个账号最多保存 {{ max_characters }} 位角色。角色会绑定到当前登录账号。</p><span>愿你的骰运常在 <span aria-hidden="true">✧</span></span></footer>
+  </main>
+
+  <script id="rule-catalog" type="application/json">{{ catalog | tojson }}</script>
+  <dialog id="character-dialog" class="success-dialog character-detail-dialog" aria-label="角色详情"><button type="button" id="close-character-dialog" class="icon-button success-close" aria-label="关闭角色详情">×</button><div id="character-dialog-content" class="character-detail-content"></div></dialog>
+  <dialog id="delete-character-dialog" class="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <div class="delete-body">
+      <p class="eyebrow" id="delete-slot"></p>
+      <h2 id="delete-title">确认删除角色？</h2>
+      <p id="delete-description">「<strong id="delete-name"></strong>」将被永久删除，无法恢复。</p>
+      <p id="delete-error" role="alert"></p>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" id="cancel-delete" class="button button-secondary" autofocus>取消</button>
+      <button type="button" id="confirm-delete" class="button button-danger">确认删除</button>
+    </div>
+  </dialog>
+</body>
+</html>

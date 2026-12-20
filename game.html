@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#254c3e">
+  <title>{{ character.name }}的旅程 · 地城行者</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='game.css') }}">
+  <script src="{{ url_for('static', filename='game.js') }}" defer></script>
+</head>
+<body class="game-body">
+  {% set icons = url_for('static', filename='game-icons.svg') %}
+  {% macro icon(name) -%}
+    <svg class="game-icon" aria-hidden="true"><use href="{{ icons }}#{{ name }}"/></svg>
+  {%- endmacro %}
+  {% macro signed(value) -%}
+    {{ '%+d'|format(value) if value is number else '—' }}
+  {%- endmacro %}
+  {% macro names(keys, labels) -%}
+    {% for key in keys %}{{ labels.get(key, key) }}{{ '、' if not loop.last }}{% else %}无{% endfor %}
+  {%- endmacro %}
+
+  {% set stats = character.derived %}
+  {% set hp = stats.get('hit_points') or {} %}
+  {% set hp_text = (hp.current if hp.current is number else '—') ~ ' / ' ~ (hp.maximum if hp.maximum is number else '—') %}
+  {% set equipment = stats.get('equipment') or {} %}
+  {% set casting = stats.get('spellcasting') or {} %}
+  {% set snapshot = character.rules_snapshot %}
+  {% set species = snapshot.get('species') or {} %}
+  {% set profession = snapshot.get('class') or {} %}
+  {% set trained = stats.get('skill_proficiencies') or [] %}
+  {% set expertise = stats.get('expertise_skills') or [] %}
+
+  <aside class="character-panel" id="character-panel" aria-label="角色信息" tabindex="0">
+    <a class="archive-link" href="{{ url_for('pages.characters_page') }}">{{ icon('back') }} 返回角色档案</a>
+    <div class="character-sheet">
+      <div class="character-heading">
+        <h2>{{ character.name }}</h2>
+        <span>Lv. {{ character.level }}</span>
+      </div>
+      <dl class="facts">
+        <div><dt>族裔</dt><dd>{{ character.species_name }}</dd></div>
+        <div><dt>背景</dt><dd>{{ character.background_name }}</dd></div>
+        <div><dt>职业</dt><dd>{{ character.class_name }}</dd></div>
+      </dl>
+      <div class="health">
+        <div>{{ icon('heart') }} 生命值 <strong>{{ hp_text }}</strong></div>
+        {% if hp.current is number and hp.maximum is number and hp.maximum > 0 %}
+          <progress class="slot-hp" value="{{ hp.current }}" max="{{ hp.maximum }}" aria-label="生命值"></progress>
+        {% endif %}
+      </div>
+      <dl class="facts">
+        <div><dt>生命骰</dt><dd>{{ hp.get('hit_die') or '—' }}</dd></div>
+        <div><dt>护甲等级</dt><dd>{{ stats.get('armor_class', '—') }}</dd></div>
+        <div><dt>先攻</dt><dd>{{ signed(stats.get('initiative')) }}</dd></div>
+        <div><dt>速度</dt><dd>{{ stats.get('speed', '—') }} 尺</dd></div>
+        <div><dt>被动察觉</dt><dd>{{ stats.get('passive_perception', '—') }}</dd></div>
+        <div><dt>熟练加值</dt><dd>{{ signed(stats.get('proficiency_bonus')) }}</dd></div>
+      </dl>
+      <table class="stat-table" aria-label="属性与豁免">
+        <thead><tr><th>属性</th><th>数值</th><th>调整值</th><th>豁免</th></tr></thead>
+        <tbody>
+          {% for key, label in ability_names.items() %}
+            <tr>
+              <th scope="row">{{ label }}</th>
+              <td>{{ character.final_ability_scores.get(key, '—') }}</td>
+              <td>{{ signed(stats.get('ability_modifiers', {}).get(key)) }}</td>
+              {% set proficient = key in profession.get('saving_throws', []) %}
+              <td{% if proficient %} class="trained" title="豁免熟练"{% endif %}>{{ signed(stats.get('saving_throws', {}).get(key)) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <table class="stat-table" aria-label="技能与熟练度">
+        <thead><tr><th>技能</th><th>加值</th><th>熟练度</th></tr></thead>
+        <tbody>
+          {% for key, label in catalog.skill_names.items() %}
+            <tr class="{{ 'expert' if key in expertise else 'trained' if key in trained }}">
+              <th scope="row">{{ label }}</th>
+              <td>{{ signed(stats.get('skills', {}).get(key)) }}</td>
+              <td class="skill-rank">{{ '专精' if key in expertise else '熟练' if key in trained else '未熟练' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <section class="sheet-section">
+        <h3>装备与训练</h3>
+        <dl class="facts">
+          <div><dt>护甲</dt><dd>{{ equipment.get('armor_name', '无') }}</dd></div>
+          <div><dt>盾牌</dt><dd>{{ '已装备' if equipment.get('shield') else '无' }}</dd></div>
+          <div><dt>武器训练</dt><dd>{{ names(stats.weapon_training, {'simple': '简易武器', 'martial': '军用武器'}) }}</dd></div>
+          <div><dt>护甲训练</dt><dd>{{ names(stats.armor_training, {'light': '轻甲', 'medium': '中甲', 'heavy': '重甲'}) }}</dd></div>
+          <div><dt>工具熟练</dt><dd>{{ names(stats.tool_proficiencies, catalog.tools) }}</dd></div>
+          <div><dt>语言</dt><dd>{{ names(stats.languages, catalog.languages) }}</dd></div>
+        </dl>
+      </section>
+      {% if casting %}
+        <section class="sheet-section">
+          <h3>施法</h3>
+          <dl class="facts">
+            <div><dt>施法属性</dt><dd>{{ ability_names.get(casting.ability, '—') }}</dd></div>
+            <div><dt>法术豁免 DC</dt><dd>{{ casting.get('spell_save_dc', '—') }}</dd></div>
+            <div><dt>法术攻击加值</dt><dd>{{ signed(casting.get('spell_attack_bonus')) }}</dd></div>
+          </dl>
+        </section>
+      {% endif %}
+      <section class="sheet-section">
+        <h3>角色特性</h3>
+        {% if snapshot.get('feat', {}).get('name') %}<p>起源专长 · {{ snapshot.feat.name }}</p>{% endif %}
+        {% for feature in profession.get('level_1_features', []) %}
+          <details><summary>{{ feature.name }}</summary><p>{{ feature.description }}</p></details>
+        {% endfor %}
+        {% for trait in stats.get('species', {}).get('traits', species.get('traits', [])) %}
+          <details><summary>{{ trait }}</summary><p>{{ species.get('trait_details', {}).get(trait, '') }}</p></details>
+        {% endfor %}
+      </section>
+    </div>
+  </aside>
+
+  <header class="game-header">
+    <a class="game-brand" href="{{ url_for('pages.characters_page') }}">{{ icon('die') }} 地城行者</a>
+    <h1>冒险日志</h1>
+    <span class="game-user">{{ user.username }}</span>
+    <button type="button" id="logout-button">{{ icon('logout') }} 退出登录</button>
+  </header>
+  <button type="button" class="mobile-character" aria-controls="character-panel" aria-expanded="false">
+    <strong>{{ character.name }}</strong> Lv. {{ character.level }}
+    {{ icon('heart') }} {{ hp_text }} {{ icon('chevron') }}
+  </button>
+
+  <main class="adventure-panel">
+    <section class="adventure-log" id="adventure-view" aria-labelledby="scene-title" tabindex="0">
+      <div class="scene-heading">
+        <h2 id="scene-title">{{ icon('camp') }}冒险者营地</h2>
+        <span>{{ icon('rest') }} 入夜</span>
+      </div>
+      <div role="log" aria-label="冒险记录" class="log-entries">
+        <p>暮色漫过山脊。你沿着松林里一串摇晃的灯火，走到了山道的尽头。</p>
+        <p class="log-arrival">{{ icon('pin') }}<strong>{{ character.name }}</strong> 抵达了冒险者营地。</p>
+        <p>篝火旁，老向导正用一块炭笔在羊皮地图上画圈。见你走近，他往旁边挪了挪，给你让出半截树桩。</p>
+        <p>「顺着河谷往北，过了石桥就能看见那座断塔。记着，听见钟声就往回走。」</p>
+        <p class="log-rumor">{{ icon('wind') }}<strong>传闻</strong> 守桥人说，断塔的铜钟早在三十年前就被人抬走了。</p>
+        <p>你低头去看地图。桥的另一头有一道细线，绕过断塔，一直通往山腹深处。</p>
+        <p class="log-note">{{ icon('book') }}<strong>地图批注</strong> 沿河的旧路已被水淹没，北岸还有一条猎人小径。</p>
+        <p>林子里突然安静了。隔着山谷，你听见了一声钟响。</p>
+      </div>
+    </section>
+
+    <section class="feature-placeholder" id="feature-placeholder" aria-labelledby="feature-title" aria-live="polite" hidden>
+      <h2 id="feature-title"></h2>
+      <p id="feature-description"></p>
+      <p>此功能暂未开放。</p>
+      <button type="button" class="button button-primary return-to-adventure">{{ icon('back') }} 返回旅途</button>
+    </section>
+  </main>
+
+  <nav class="feature-nav" aria-label="冒险功能">
+    {% for key, label in [
+      ('home', '主页'), ('bag', '背包'), ('character', '角色'), ('tactics', '战术'), ('explore', '探索'), ('rest', '休息'),
+      ('income', '赚取收入'), ('bank', '银行'), ('shop', '店铺'), ('workshop', '工坊'), ('guild', '组织'), ('arena', '竞技场'),
+      ('training', '训练场'), ('quests', '任务'), ('board', '公告板'), ('party', '组队'), ('travel', '旅行'), ('mail', '邮箱')
+    ] %}
+      <button type="button" class="feature-button" data-feature="{{ key }}" aria-pressed="{{ 'true' if key == 'explore' else 'false' }}">{{ icon(key) }}{{ label }}</button>
+    {% endfor %}
+    <button type="button" class="more-button" aria-expanded="false">{{ icon('more') }}<span>更多</span></button>
+  </nav>
+</body>
+</html>
