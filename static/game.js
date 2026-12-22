@@ -12,6 +12,10 @@
   const placeholder = document.getElementById("feature-placeholder");
   const featureTitle = document.getElementById("feature-title");
   const featureDescription = document.getElementById("feature-description");
+  const detailToggle = document.getElementById("log-detail-toggle");
+  const detailEntries = document.querySelectorAll(".log-detail");
+  const characterId = document.body.dataset.characterId || "unknown";
+  const detailStorageKey = "dungeon-walker-log-details-v1-" + characterId;
   let activeView = document.querySelector('.feature-button[aria-pressed="true"]');
   const featureCopy = {
     bag: "在这里查看装备、补给和冒险途中收集的物品。",
@@ -40,6 +44,31 @@
     characterToggle.setAttribute("aria-expanded", String(open));
     const selected = open ? characterButton : activeView;
     buttons.forEach((item) => item.setAttribute("aria-pressed", String(item === selected)));
+  }
+
+  function readDetailPreference() {
+    try {
+      return window.localStorage.getItem(detailStorageKey) === "true";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setLogDetailsVisible(visible, persist = true) {
+    detailEntries.forEach((entry) => {
+      entry.hidden = !visible;
+    });
+    if (detailToggle) {
+      detailToggle.setAttribute("aria-expanded", String(visible));
+      detailToggle.textContent = "机制明细：" + (visible ? "显示" : "隐藏");
+    }
+    if (persist) {
+      try {
+        window.localStorage.setItem(detailStorageKey, String(visible));
+      } catch (_) {
+        // 本地存储不可用时，当前页面内的切换仍然有效。
+      }
+    }
   }
 
   function showFeature(button) {
@@ -75,6 +104,13 @@
     setMenuOpen(moreButton.getAttribute("aria-expanded") !== "true");
   });
   characterToggle.addEventListener("click", () => showFeature(characterButton));
+  if (detailToggle) {
+    detailToggle.addEventListener("click", () => {
+      const visible = detailToggle.getAttribute("aria-expanded") === "true";
+      setLogDetailsVisible(!visible);
+    });
+    setLogDetailsVisible(readDetailPreference(), false);
+  }
   mobile.addEventListener("change", () => {
     setMenuOpen(false);
     setCharacterOpen(false);

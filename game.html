@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='game.css') }}">
   <script src="{{ url_for('static', filename='game.js') }}" defer></script>
 </head>
-<body class="game-body">
+<body class="game-body" data-character-id="{{ character.id }}">
   {% set icons = url_for('static', filename='game-icons.svg') %}
   {% macro icon(name) -%}
     <svg class="game-icon" aria-hidden="true"><use href="{{ icons }}#{{ name }}"/></svg>
@@ -146,12 +146,18 @@
         <h2 id="scene-title">{{ icon('camp') }}冒险者营地</h2>
         <span>{{ icon('rest') }} 入夜</span>
       </div>
+      <div class="log-toolbar">
+        <span>战斗日志</span>
+        <button type="button" id="log-detail-toggle" aria-expanded="false"
+          title="显示/隐藏攻击检定、伤害掷骰等机制明细">机制明细：隐藏</button>
+      </div>
       <div role="log" aria-label="冒险记录" class="log-entries">
         <p>暮色漫过山脊。你沿着松林里一串摇晃的灯火，走到了山道的尽头。</p>
         <p class="log-arrival">{{ icon('pin') }}<strong>{{ character.name }}</strong> 抵达了冒险者营地。</p>
         <p>篝火旁，老向导正用一块炭笔在羊皮地图上画圈。见你走近，他往旁边挪了挪，给你让出半截树桩。</p>
         <p>「顺着河谷往北，过了石桥就能看见那座断塔。记着，听见钟声就往回走。」</p>
         <p class="log-rumor">{{ icon('wind') }}<strong>传闻</strong> 守桥人说，断塔的铜钟早在三十年前就被人抬走了。</p>
+        <p class="log-combat">{{ icon('sword') }}<strong>战斗</strong> 你对训练假人造成了 5 点伤害。<span class="log-detail" hidden>攻击检定：d20（14） + 奥法 +7 = 21，命中 AC 12。伤害掷骰：1d6（3） + 智力调整值 +4 = 7，减去训练假人的护甲后造成 5 点伤害。</span></p>
         <p>你低头去看地图。桥的另一头有一道细线，绕过断塔，一直通往山腹深处。</p>
         <p class="log-note">{{ icon('book') }}<strong>地图批注</strong> 沿河的旧路已被水淹没，北岸还有一条猎人小径。</p>
         <p>林子里突然安静了。隔着山谷，你听见了一声钟响。</p>

@@ -186,6 +186,32 @@
 .scene-heading h2 { font: 600 23px/1.35 var(--serif); letter-spacing: 1px; margin: 0; }
 .scene-heading h2 .game-icon { color: #99733c; }
 .scene-heading span { order: 1; font-size: 15px; color: #716648; gap: 6px; }
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 38px;
+  margin: 0 0 14px;
+  padding: 5px 12px;
+  color: #6a6252;
+  background: #e6e0d2;
+  border-top: 1px solid #d4c6a6;
+  border-bottom: 1px solid #d4c6a6;
+  font-size: 15px;
+}
+.log-toolbar button {
+  padding: 4px 10px;
+  border: 1px solid #b56c35;
+  border-radius: 5px;
+  color: #7e3f1d;
+  background: #f3e9d6;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.log-toolbar button:hover { background: #ead7bb; }
+.log-toolbar button:focus-visible { outline: 2px solid #96702b; outline-offset: 2px; }
 .log-entries { display: grid; gap: 10px; overflow-wrap: anywhere; }
 .log-entries p {
   margin: 0;
@@ -199,6 +225,16 @@
 .log-entries .log-arrival { color: #2c5939; border-color: #577c45; background: #608e481a; }
 .log-entries .log-rumor { color: #524977; border-color: #8774aa; background: #7561a015; }
 .log-entries .log-note { color: #75531b; border-color: #ac843f; background: #cea13b21; }
+.log-entries .log-combat { color: #7c3028; border-color: #a34c3f; background: #a34c3f12; }
+.log-detail {
+  display: block;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed currentColor;
+  color: #796b5b;
+  font-size: .86em;
+  line-height: 1.55;
+}
 .feature-placeholder { padding: 24px var(--gutter); font-size: 16px; }
 .feature-placeholder h2 { margin-bottom: 12px; font: 600 24px var(--serif); }
 .return-to-adventure { font-size: 15px; }
