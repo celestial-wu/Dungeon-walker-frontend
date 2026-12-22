@@ -22,6 +22,7 @@
   {%- endmacro %}
 
   {% set stats = character.derived %}
+  {% set experience = character.experience %}
   {% set hp = stats.get('hit_points') or {} %}
   {% set hp_text = (hp.current if hp.current is number else '—') ~ ' / ' ~ (hp.maximum if hp.maximum is number else '—') %}
   {% set equipment = stats.get('equipment') or {} %}
@@ -44,6 +45,16 @@
         <div><dt>背景</dt><dd>{{ character.background_name }}</dd></div>
         <div><dt>职业</dt><dd>{{ character.class_name }}</dd></div>
       </dl>
+      <div class="experience">
+        <div class="experience-heading">
+          <span>经验值</span>
+          <strong>{{ experience.total }} / {{ experience.progress_max }}</strong>
+        </div>
+        <progress class="slot-xp" value="{{ experience.progress_value }}" max="{{ experience.progress_max }}"
+          aria-label="经验值进度"
+          aria-valuetext="{{ experience.total }} / {{ experience.progress_max }} 点经验"></progress>
+        <p class="experience-note">{% if experience.at_experience_cap %}等级和经验均已达到当前上限{% elif experience.at_level_cap %}等级已达上限，仍可获得 {{ experience.remaining_to_experience_cap }} XP{% else %}还需 {{ experience.remaining }} XP 升至 Lv. {{ experience.next_level }}{% endif %}</p>
+      </div>
       <div class="health">
         <div>{{ icon('heart') }} 生命值 <strong>{{ hp_text }}</strong></div>
         {% if hp.current is number and hp.maximum is number and hp.maximum > 0 %}
