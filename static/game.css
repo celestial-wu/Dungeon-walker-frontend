@@ -8,7 +8,7 @@
   --serif: Georgia, "Noto Serif CJK SC", "Songti SC", SimSun, serif;
   display: grid;
   grid-template-columns: clamp(246px, 17vw, 280px) minmax(0, 1fr);
-  grid-template-rows: 52px minmax(0, 1fr) auto;
+  grid-template-rows: 46px minmax(0, 1fr) 76px;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
@@ -181,9 +181,9 @@
   align-items: center;
   gap: 10px;
 }
-.scene-heading { margin: 22px 0 17px; gap: 18px; }
+.scene-heading { margin: 18px 0 15px; gap: 18px; }
 .scene-heading::after { content: ""; height: 1px; background: var(--rule); flex: 1; }
-.scene-heading h2 { font: 600 23px/1.35 var(--serif); letter-spacing: 1px; margin: 0; }
+.scene-heading h2 { min-height: 48px; padding: 5px 0 5px 14px; border-left: 4px solid #963f35; font: 600 23px/1.35 var(--serif); letter-spacing: 1px; margin: 0; }
 .scene-heading h2 .game-icon { color: #99733c; }
 .scene-heading span { order: 1; font-size: 15px; color: #716648; gap: 6px; }
 .log-toolbar {
@@ -243,9 +243,9 @@
 .feature-nav {
   grid-column: 2;
   display: grid;
-  grid-template-columns: repeat(18, auto);
-  gap: clamp(6px, .42vw, 12px);
-  padding: 12px clamp(14px, 1vw, 24px);
+  grid-template-columns: repeat(18, minmax(78px, 1fr));
+  gap: 5px;
+  min-width: 0; overflow-x: auto; padding: 10px clamp(10px, .8vw, 18px);
   border-top: 1px solid #cbb784;
   background: var(--trim);
 }
@@ -256,8 +256,8 @@
   justify-content: center;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
-  padding: 5px 6px;
+  min-width: 0; min-height: 42px;
+  padding: 4px 3px;
   border: 1px solid color-mix(in srgb, var(--accent) 55%, #fff);
   border-left: 3px solid var(--accent);
   border-radius: 5px;
@@ -265,7 +265,7 @@
   background: var(--tint);
   box-shadow: 0 2px 2px #44382210;
   white-space: nowrap;
-  font-size: 15px;
+  font-size: clamp(11px, .72vw, 14px);
   font-weight: 600;
 }
 .feature-nav .more-button { display: none; }
@@ -295,22 +295,19 @@
 }
 .feature-nav [aria-pressed="true"]:hover { background: var(--green-dark); }
 
-@media (max-width: 1770px) {
-  .feature-nav { grid-template-columns: repeat(9, minmax(0, 1fr)); padding: 8px 14px; }
-  .feature-nav button { min-height: 36px; }
-}
+
 @media (max-width: 1240px) {
   .feature-nav button { font-size: 14px; gap: 4px; }
   .feature-nav [data-feature="income"] .game-icon { display: none; }
 }
 @media (max-width: 1020px) {
-  .feature-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 7px 8px; }
+  .feature-nav { grid-template-columns: repeat(18, minmax(78px, 1fr)); padding: 7px 8px; }
 }
 @media (max-width: 760px) {
   .game-body {
     --gutter: 14px;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 48px 42px minmax(0, 1fr) auto;
+    grid-template-rows: 48px 42px minmax(0, 1fr) 76px;
   }
   .game-header, .feature-nav, .character-panel { grid-column: 1; }
   .game-header { grid-row: 1; gap: 12px; }
