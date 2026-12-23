@@ -8,7 +8,7 @@
   --serif: Georgia, "Noto Serif CJK SC", "Songti SC", SimSun, serif;
   display: grid;
   grid-template-columns: clamp(246px, 17vw, 280px) minmax(0, 1fr);
-  grid-template-rows: 46px minmax(0, 1fr) 76px;
+  grid-template-rows: 46px minmax(0, 1fr) auto 76px;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
@@ -28,7 +28,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.character-panel, .adventure-log, .feature-placeholder {
+.character-panel, .adventure-log, .feature-panel, .feature-placeholder {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -166,10 +166,15 @@
 
 /* The log takes the entire space between the header and controls. */
 .adventure-panel {
+  grid-column: 2;
+  grid-row: 2;
   min-height: 0;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: radial-gradient(ellipse at 15% 0%, #efe8d5, transparent 70%), var(--paper);
+}
+.adventure-panel.with-feature-panel {
+  grid-template-rows: minmax(170px, .62fr) minmax(210px, 1fr);
 }
 .adventure-log {
   padding: 0 var(--gutter) 24px;
@@ -239,9 +244,99 @@
 .feature-placeholder h2 { margin-bottom: 12px; font: 600 24px var(--serif); }
 .return-to-adventure { font-size: 15px; }
 
+/* Bag and character panels share the adventure area without replacing its log. */
+.feature-panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rule);
+  background: #f8f5ec;
+}
+.feature-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 55px;
+  padding: 8px var(--gutter);
+  border-bottom: 1px solid var(--rule);
+  background: #f2ecdd;
+}
+.feature-panel-heading h2 { margin: 0; color: #753b30; font: 600 20px/1.35 var(--serif); }
+.feature-panel-close {
+  flex: none;
+  border: 1px solid #bfae82;
+  border-radius: 4px;
+  padding: 5px 12px;
+  color: #5c594d;
+  background: #fbf8ef;
+  font: inherit;
+  cursor: pointer;
+}
+.feature-panel-close:hover { background: #ebe2ce; }
+.feature-panel-content { min-height: 0; overflow: auto; padding: 14px var(--gutter) 20px; }
+.feature-panel-content .character-sheet { max-width: 900px; padding: 0 0 12px; }
+.feature-panel-content .stat-table { max-width: 720px; }
+.bag-summary { margin: 0 0 12px; color: #756b57; font-size: 13px; }
+.bag-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.bag-item, .bag-empty { min-height: 74px; padding: 12px 14px; border: 1px solid #d8c795; border-radius: 7px; background: #f3eedf; }
+.bag-item strong { display: block; color: #4c493f; font-size: 14px; }
+.bag-item span, .bag-empty { color: #82765b; font-size: 12px; }
+.bag-empty { display: grid; place-items: center; min-height: 86px; border-style: dashed; text-align: center; }
+
+.exploration-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 18px;
+  padding: 13px 15px;
+  border: 1px solid #d4c291;
+  border-radius: 5px;
+  background: #f3eddd;
+}
+.exploration-controls h3 { margin: 0 0 3px; color: #593e24; font: 600 17px var(--serif); }
+.exploration-controls p { margin: 0; color: #766f60; font-size: 12px; }
+.exploration-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  min-height: 40px;
+  padding: 7px 15px;
+  border: 1px solid #6c392f;
+  border-radius: 5px;
+  color: #fffaf0;
+  background: #754034;
+  font: inherit;
+  cursor: pointer;
+}
+.exploration-start:hover { background: #5e3028; }
+.exploration-start:disabled { cursor: wait; opacity: .65; }
+.exploration-status {
+  grid-column: 2;
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(120px, 2fr) 44px;
+  align-items: center;
+  gap: 15px;
+  min-height: 58px;
+  padding: 8px var(--gutter);
+  border-top: 1px solid #d6c391;
+  background: #eee7d8;
+}
+.exploration-status-copy { display: grid; gap: 1px; min-width: 0; }
+.exploration-status-copy strong { color: #56362d; font-size: 13px; }
+.exploration-status-copy span { overflow: hidden; color: #776f61; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.exploration-status progress { width: 100%; height: 12px; accent-color: #5e853f; }
+.exploration-percent { color: #576d3c; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.exploration-status[hidden], .feature-panel[hidden], .exploration-controls[hidden] { display: none; }
+
 /* Full desktop toolbar in one row. Its height follows the buttons. */
 .feature-nav {
   grid-column: 2;
+  grid-row: 4;
   display: grid;
   grid-template-columns: repeat(18, minmax(78px, 1fr));
   gap: 5px;
@@ -307,7 +402,7 @@
   .game-body {
     --gutter: 14px;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 48px 42px minmax(0, 1fr) 76px;
+    grid-template-rows: 48px 42px minmax(0, 1fr) auto 76px;
   }
   .game-header, .feature-nav, .character-panel { grid-column: 1; }
   .game-header { grid-row: 1; gap: 12px; }
@@ -329,11 +424,13 @@
   .game-body:has(.mobile-character[aria-expanded="true"]) .character-panel { display: block; }
   .mobile-character[aria-expanded="true"] + .adventure-panel { display: none; }
   .adventure-panel { grid-row: 3; }
+  .adventure-panel.with-feature-panel { grid-template-rows: minmax(150px, .6fr) minmax(170px, .8fr); }
+  .exploration-status { grid-column: 1; grid-row: 4; grid-template-columns: minmax(105px, 1fr) minmax(70px, 1.5fr) 38px; gap: 9px; min-height: 54px; padding-inline: 14px; }
   .scene-heading { margin: 16px 0 12px; }
   .scene-heading h2 { font-size: 20px; }
   .log-entries { gap: 8px; }
   .log-entries p { padding: 7px 10px; }
-  .feature-nav { grid-row: 4; gap: 5px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .feature-nav { grid-row: 5; gap: 5px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .feature-nav button { min-height: 42px; flex-direction: column; gap: 1px; font-size: 13px; padding: 5px 0; border-left-width: 1px; }
   .feature-nav .game-icon { width: 18px; height: 18px; }
   .feature-nav [data-feature="income"] .game-icon { display: block; }
@@ -344,4 +441,8 @@
     overflow-y: auto;
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+  .exploration-controls { align-items: stretch; flex-direction: column; gap: 10px; margin-top: 13px; }
+  .exploration-start { width: 100%; }
+  .feature-panel-heading { min-height: 48px; }
+  .feature-panel-content { padding: 12px 14px 16px; }
 }

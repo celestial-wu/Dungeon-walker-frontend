@@ -162,6 +162,21 @@
         <p class="log-note">{{ icon('book') }}<strong>地图批注</strong> 沿河的旧路已被水淹没，北岸还有一条猎人小径。</p>
         <p>林子里突然安静了。隔着山谷，你听见了一声钟响。</p>
       </div>
+      <section class="exploration-controls" id="exploration-controls" aria-label="探索操作" hidden>
+        <div>
+          <h3>沿河谷探索</h3>
+          <p>搜索旧路与断塔周边，途中发现会记录在日志中。</p>
+        </div>
+        <button type="button" class="exploration-start" id="start-exploration">{{ icon('explore') }}开始探索</button>
+      </section>
+    </section>
+
+    <section class="feature-panel" id="feature-panel" aria-labelledby="feature-panel-title" hidden>
+      <header class="feature-panel-heading">
+        <h2 id="feature-panel-title"></h2>
+        <button type="button" class="feature-panel-close" id="feature-panel-close" aria-label="关闭面板">关闭</button>
+      </header>
+      <div class="feature-panel-content" id="feature-panel-content"></div>
     </section>
 
     <section class="feature-placeholder" id="feature-placeholder" aria-labelledby="feature-title" aria-live="polite" hidden>
@@ -171,6 +186,14 @@
       <button type="button" class="button button-primary return-to-adventure">{{ icon('back') }} 返回旅途</button>
     </section>
   </main>
+  <section class="exploration-status" id="exploration-status" aria-label="探索进度" aria-live="polite" hidden>
+    <div class="exploration-status-copy">
+      <strong id="exploration-status-title">正在探索</strong>
+      <span id="exploration-status-detail">正在搜索周边</span>
+    </div>
+    <progress id="exploration-progress" max="100" value="0" aria-label="探索进度"></progress>
+    <span class="exploration-percent" id="exploration-percent">0%</span>
+  </section>
 
   <nav class="feature-nav" aria-label="冒险功能">
     {% for key, label in [
@@ -178,7 +201,7 @@
       ('income', '赚取收入'), ('bank', '银行'), ('shop', '店铺'), ('workshop', '工坊'), ('guild', '组织'), ('arena', '竞技场'),
       ('training', '训练场'), ('quests', '任务'), ('board', '公告板'), ('party', '组队'), ('travel', '旅行'), ('mail', '邮箱')
     ] %}
-      <button type="button" class="feature-button" data-feature="{{ key }}" aria-pressed="{{ 'true' if key == 'explore' else 'false' }}">{{ icon(key) }}{{ label }}</button>
+      <button type="button" class="feature-button" data-feature="{{ key }}" aria-pressed="{{ 'true' if key == 'home' else 'false' }}">{{ icon(key) }}{{ label }}</button>
     {% endfor %}
     <button type="button" class="more-button" aria-expanded="false">{{ icon('more') }}<span>更多</span></button>
   </nav>
