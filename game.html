@@ -61,6 +61,11 @@
           <progress class="slot-hp" value="{{ hp.current }}" max="{{ hp.maximum }}" aria-label="生命值"></progress>
         {% endif %}
       </div>
+      <div class="wounds" aria-label="受伤次数">
+        <span>受伤</span>
+        <strong class="character-wounds-value">0</strong>
+        <span class="wounds-limit">/ 3 次</span>
+      </div>
       <dl class="facts">
         <div><dt>生命骰</dt><dd>{{ hp.get('hit_die') or '—' }}</dd></div>
         <div><dt>护甲等级</dt><dd>{{ stats.get('armor_class', '—') }}</dd></div>

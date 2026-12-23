@@ -86,6 +86,7 @@
 }
 .archive-link { height: 52px; padding: 0 20px; }
 .character-sheet { padding: 0 clamp(16px, 1.2vw, 21px) 24px; }
+.character-sheet { min-width: 0; }
 .character-heading, .health > div {
   display: flex;
   align-items: center;
@@ -113,6 +114,7 @@
 }
 .facts dt { flex: none; }
 .facts dd {
+  min-width: 0;
   color: var(--ink);
   font-weight: 600;
   text-align: right;
@@ -139,6 +141,18 @@
 }
 .health strong { margin-left: auto; font-size: 16px; color: var(--green); }
 .health .slot-hp { height: 8px; background: #dcd7c4; margin-top: 7px; color: #517b53; }
+.wounds {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 12px;
+  padding: 7px 0 9px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  color: #756b5c;
+}
+.wounds strong { color: #9b4a35; font-size: 16px; }
+.wounds-limit { color: #877b68; font-size: 12px; }
 .stat-table, .sheet-section {
   width: 100%;
   margin-top: 13px;
@@ -418,6 +432,12 @@
     white-space: nowrap;
   }
   .mobile-character strong { overflow: hidden; text-overflow: ellipsis; font-size: 16px; }
+  .character-sheet { padding-inline: 14px; }
+  .character-heading h2 { max-width: 70%; font-size: 20px; }
+  .facts > div { gap: 8px; }
+  .facts dd { max-width: 64%; }
+  .stat-table th, .stat-table td { padding: 3px 1px; font-size: 12px; }
+  .stat-table .skill-rank { font-size: 11px; }
   .mobile-character .game-icon:first-of-type { margin-left: auto; }
   .mobile-character[aria-expanded="true"] .game-icon:last-child { transform: rotate(180deg); }
   .character-panel { display: none; grid-row: 3; border: 0; }

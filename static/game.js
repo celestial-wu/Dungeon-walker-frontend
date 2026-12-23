@@ -57,6 +57,7 @@
       if (stored && stored.version === 1 && Array.isArray(stored.inventory)) {
         return {
           version: 1,
+          wounds: Number.isFinite(stored.wounds) ? Math.max(0, Math.min(3, Math.floor(stored.wounds))) : 0,
           inventory: stored.inventory.filter((item) => item && typeof item.name === "string" && Number.isFinite(item.quantity)),
           exploration: stored.exploration && Number.isFinite(stored.exploration.startedAt)
             ? stored.exploration
@@ -66,7 +67,7 @@
     } catch (_) {
       // Invalid or unavailable local storage falls back to a fresh demo state.
     }
-    return { version: 1, inventory: [], exploration: null };
+    return { version: 1, wounds: 0, inventory: [], exploration: null };
   }
 
   const state = loadState();
@@ -160,10 +161,17 @@
     featurePanelContent.append(list);
   }
 
+  function renderCharacterWounds() {
+    document.querySelectorAll(".character-wounds-value").forEach((element) => {
+      element.textContent = String(state.wounds);
+    });
+  }
+
   function renderCharacterPanel() {
     featurePanelTitle.textContent = "角色";
     const sheet = characterPanel.querySelector(".character-sheet").cloneNode(true);
     featurePanelContent.replaceChildren(sheet);
+    renderCharacterWounds();
   }
 
   function openFeaturePanel(feature) {
@@ -303,6 +311,7 @@
   }
 
   updateNavigation();
+  renderCharacterWounds();
   renderExplorationStatus();
   if (state.exploration && state.exploration.status === "running") {
     explorationTimer = window.setInterval(renderExplorationStatus, 100);
