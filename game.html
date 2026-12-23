@@ -7,9 +7,11 @@
   <title>{{ character.name }}的旅程 · 地城行者</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='game.css') }}">
+  <script src="{{ url_for('static', filename='game-data.js') }}" defer></script>
   <script src="{{ url_for('static', filename='game.js') }}" defer></script>
 </head>
-<body class="game-body" data-character-id="{{ character.id }}">
+<body class="game-body" data-character-id="{{ character.id }}" data-username="{{ user.username }}">
+  <script id="game-bootstrap" type="application/json">{{ {"character": character, "ability_names": ability_names, "skill_names": catalog.skill_names}|tojson }}</script>
   {% set icons = url_for('static', filename='game-icons.svg') %}
   {% macro icon(name) -%}
     <svg class="game-icon" aria-hidden="true"><use href="{{ icons }}#{{ name }}"/></svg>
@@ -38,7 +40,7 @@
     <div class="character-sheet">
       <div class="character-heading">
         <h2>{{ character.name }}</h2>
-        <span>Lv. {{ character.level }}</span>
+        <span id="sidebar-level">Lv. {{ character.level }}</span>
       </div>
       <dl class="facts">
         <div><dt>族裔</dt><dd>{{ character.species_name }}</dd></div>
@@ -48,17 +50,17 @@
       <div class="experience">
         <div class="experience-heading">
           <span>经验值</span>
-          <strong>{{ experience.total }} / {{ experience.progress_max }}</strong>
+          <strong id="sidebar-experience-text">{{ experience.total }} / {{ experience.progress_max }}</strong>
         </div>
-        <progress class="slot-xp" value="{{ experience.progress_value }}" max="{{ experience.progress_max }}"
+        <progress id="sidebar-experience" class="slot-xp" value="{{ experience.progress_value }}" max="{{ experience.progress_max }}"
           aria-label="经验值进度"
           aria-valuetext="{{ experience.total }} / {{ experience.progress_max }} 点经验"></progress>
-        <p class="experience-note">{% if experience.at_experience_cap %}等级和经验均已达到当前上限{% elif experience.at_level_cap %}等级已达上限，仍可获得 {{ experience.remaining_to_experience_cap }} XP{% else %}还需 {{ experience.remaining }} XP 升至 Lv. {{ experience.next_level }}{% endif %}</p>
+        <p class="experience-note" id="sidebar-experience-note">{% if experience.at_experience_cap %}等级和经验均已达到当前上限{% elif experience.at_level_cap %}等级已达上限，仍可获得 {{ experience.remaining_to_experience_cap }} XP{% else %}还需 {{ experience.remaining }} XP 升至 Lv. {{ experience.next_level }}{% endif %}</p>
       </div>
       <div class="health">
         <div>{{ icon('heart') }} 生命值 <strong>{{ hp_text }}</strong></div>
         {% if hp.current is number and hp.maximum is number and hp.maximum > 0 %}
-          <progress class="slot-hp" value="{{ hp.current }}" max="{{ hp.maximum }}" aria-label="生命值"></progress>
+          <progress id="sidebar-hp" class="slot-hp" value="{{ hp.current }}" max="{{ hp.maximum }}" aria-label="生命值"></progress>
         {% endif %}
       </div>
       <div class="wounds" aria-label="受伤次数">
@@ -66,6 +68,7 @@
         <strong class="character-wounds-value">0</strong>
         <span class="wounds-limit">/ 3 次</span>
       </div>
+      <dl class="facts currency-fact"><div><dt>随身钱币</dt><dd id="sidebar-currency">—</dd></div><div><dt>当前位置</dt><dd id="sidebar-location">冒险者营地</dd></div></dl>
       <dl class="facts">
         <div><dt>生命骰</dt><dd>{{ hp.get('hit_die') or '—' }}</dd></div>
         <div><dt>护甲等级</dt><dd>{{ stats.get('armor_class', '—') }}</dd></div>
@@ -149,14 +152,17 @@
     <section class="adventure-log" id="adventure-view" aria-labelledby="scene-title" tabindex="0">
       <div class="scene-heading">
         <h2 id="scene-title">{{ icon('camp') }}冒险者营地</h2>
-        <span>{{ icon('rest') }} 入夜</span>
+        <span id="scene-time">{{ icon('rest') }} 入夜</span>
       </div>
+      <p class="scene-description" id="scene-description">篝火照亮山道尽头的营地。</p>
       <div class="log-toolbar">
-        <span>战斗日志</span>
+        <label for="log-filter">冒险日志</label>
+        <select id="log-filter" aria-label="筛选日志类型"><option value="all">全部记录</option><option value="story">叙事</option><option value="system">系统</option><option value="rumor">风声</option><option value="combat">战斗</option><option value="reward">奖励</option><option value="warning">警告</option></select>
+        <button type="button" id="new-log-indicator" hidden>有新日志 ↓</button>
         <button type="button" id="log-detail-toggle" aria-expanded="false"
           title="显示/隐藏攻击检定、伤害掷骰等机制明细">机制明细：隐藏</button>
       </div>
-      <div role="log" aria-label="冒险记录" class="log-entries">
+      <div role="log" aria-label="冒险记录" aria-live="polite" class="log-entries">
         <p>暮色漫过山脊。你沿着松林里一串摇晃的灯火，走到了山道的尽头。</p>
         <p class="log-arrival">{{ icon('pin') }}<strong>{{ character.name }}</strong> 抵达了冒险者营地。</p>
         <p>篝火旁，老向导正用一块炭笔在羊皮地图上画圈。见你走近，他往旁边挪了挪，给你让出半截树桩。</p>
@@ -184,10 +190,10 @@
       <div class="feature-panel-content" id="feature-panel-content"></div>
     </section>
 
-    <section class="feature-placeholder" id="feature-placeholder" aria-labelledby="feature-title" aria-live="polite" hidden>
+    <section class="feature-placeholder" id="feature-placeholder" aria-labelledby="feature-title" hidden>
       <h2 id="feature-title"></h2>
       <p id="feature-description"></p>
-      <p>此功能暂未开放。</p>
+      <div class="feature-content" id="feature-content"></div>
       <button type="button" class="button button-primary return-to-adventure">{{ icon('back') }} 返回旅途</button>
     </section>
   </main>
@@ -210,5 +216,7 @@
     {% endfor %}
     <button type="button" class="more-button" aria-expanded="false">{{ icon('more') }}<span>更多</span></button>
   </nav>
+  <dialog id="game-dialog" aria-labelledby="game-dialog-title"><form method="dialog"><h2 id="game-dialog-title">确认操作</h2><p id="game-dialog-message"></p><div class="dialog-actions"><button type="button" class="dialog-cancel">取消</button><button type="button" class="dialog-confirm">确认</button></div></form></dialog>
+  <div id="game-toast" role="status" aria-live="polite"></div>
 </body>
 </html>

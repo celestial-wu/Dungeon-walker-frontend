@@ -1,319 +1,130 @@
 (() => {
   "use strict";
-
-  const logout = document.getElementById("logout-button");
-  const buttons = [...document.querySelectorAll(".feature-button")];
-  const returnButton = document.querySelector(".return-to-adventure");
-  const characterPanel = document.getElementById("character-panel");
-  const characterToggle = document.querySelector(".mobile-character");
-  const moreButton = document.querySelector(".more-button");
-  const mobile = window.matchMedia("(max-width: 760px)");
-  const adventurePanel = document.querySelector(".adventure-panel");
-  const adventureView = document.getElementById("adventure-view");
-  const placeholder = document.getElementById("feature-placeholder");
-  const featureTitle = document.getElementById("feature-title");
-  const featureDescription = document.getElementById("feature-description");
-  const featurePanel = document.getElementById("feature-panel");
-  const featurePanelTitle = document.getElementById("feature-panel-title");
-  const featurePanelContent = document.getElementById("feature-panel-content");
-  const featurePanelClose = document.getElementById("feature-panel-close");
-  const detailToggle = document.getElementById("log-detail-toggle");
-  const detailEntries = document.querySelectorAll(".log-detail");
-  const explorationControls = document.getElementById("exploration-controls");
-  const startExplorationButton = document.getElementById("start-exploration");
-  const explorationStatus = document.getElementById("exploration-status");
-  const explorationStatusTitle = document.getElementById("exploration-status-title");
-  const explorationStatusDetail = document.getElementById("exploration-status-detail");
-  const explorationProgress = document.getElementById("exploration-progress");
-  const explorationPercent = document.getElementById("exploration-percent");
-  const logEntries = document.querySelector('[role="log"]');
-  const characterId = document.body.dataset.characterId || "unknown";
+  const data = window.DUNGEON_GAME_DATA || { locations: [], items: [], shopItems: [], recipes: [], quests: [], rumors: [], messages: [], explorationResults: [] };
+  const body = document.body;
+  const characterId = body.dataset.characterId || "unknown";
   const storageKey = "dungeon-walker-game-demo-v1-" + characterId;
-  const detailStorageKey = "dungeon-walker-log-details-v1-" + characterId;
-  const explorationDuration = 8000;
-  let currentView = "home";
-  let openPanel = null;
-  let explorationTimer = null;
-  const featureCopy = {
-    tactics: "整理战斗准备、行动顺序与战术选择。",
-    rest: "选择休息方式，恢复生命和冒险资源。",
-    income: "利用你的专长，在城镇中换取报酬。",
-    bank: "管理旅途中获得的金币与存款。",
-    shop: "浏览装备、药剂和旅途补给。",
-    workshop: "使用材料制作或改良冒险装备。",
-    guild: "查看组织关系、声望与相关事务。",
-    arena: "参与竞技挑战，检验你的战斗准备。",
-    training: "训练技能，为接下来的成长做好准备。",
-    quests: "追踪委托、目标与冒险进度。",
-    board: "阅读公会招募信息与各地传闻。",
-    party: "查看队伍成员与协作安排。",
-    travel: "选择新的地区，规划下一段旅程。",
-    mail: "查看系统通知与收到的冒险来信。",
+  const bootstrap = readJson("game-bootstrap");
+  const character = bootstrap.character || {};
+  const stats = character.derived || {};
+  const hpData = stats.hit_points || {};
+  const maxLevel = Number(character.experience && character.experience.max_level) || 3;
+  const locations = Object.fromEntries(data.locations.map((item) => [item.id, item]));
+  const els = {
+    buttons: Array.from(document.querySelectorAll(".feature-button")), panel: document.getElementById("feature-panel"), panelTitle: document.getElementById("feature-panel-title"), panelContent: document.getElementById("feature-panel-content"), panelClose: document.getElementById("feature-panel-close"), adventurePanel: document.querySelector(".adventure-panel"), adventureView: document.getElementById("adventure-view"), placeholder: document.getElementById("feature-placeholder"), featureTitle: document.getElementById("feature-title"), featureDescription: document.getElementById("feature-description"), featureContent: document.getElementById("feature-content"), characterPanel: document.getElementById("character-panel"), characterToggle: document.querySelector(".mobile-character"), more: document.querySelector(".more-button"), log: document.querySelector('[role="log"]'), filter: document.getElementById("log-filter"), detail: document.getElementById("log-detail-toggle"), newLog: document.getElementById("new-log-indicator"), start: document.getElementById("start-exploration"), controls: document.getElementById("exploration-controls"), status: document.getElementById("exploration-status"), statusTitle: document.getElementById("exploration-status-title"), statusDetail: document.getElementById("exploration-status-detail"), progress: document.getElementById("exploration-progress"), percent: document.getElementById("exploration-percent"), sceneTitle: document.getElementById("scene-title"), sceneDescription: document.getElementById("scene-description"), sceneTime: document.getElementById("scene-time"), toast: document.getElementById("game-toast"), dialog: document.getElementById("game-dialog"), dialogTitle: document.getElementById("game-dialog-title"), dialogMessage: document.getElementById("game-dialog-message"), dialogConfirm: document.querySelector(".dialog-confirm"), dialogCancel: document.querySelector(".dialog-cancel"), logout: document.getElementById("logout-button"), returnButton: document.querySelector(".return-to-adventure")
   };
+  const copy = { tactics: "整理战斗准备、行动顺序与战术选择。", rest: "选择休息方式，恢复生命和冒险资源。", income: "利用你的专长，在城镇中换取报酬。", bank: "管理旅途中获得的物品和钱币。", shop: "浏览装备、药剂和旅途补给。", workshop: "使用材料制作或改良冒险装备。", guild: "查看组织关系、声望与相关事务。", arena: "参与竞技挑战，检验你的战斗准备。", training: "训练技能，为接下来的成长做好准备。", quests: "追踪委托、目标与冒险进度。", board: "阅读公会招募信息与各地传闻。", party: "查看队伍成员与协作安排。", travel: "选择新的地区，规划下一段旅程。", mail: "查看系统通知与收到的冒险来信。" };
+  let state = loadState();
+  let explorationTimer = null;
+  let pendingConfirm = null;
+  let panelReturnView = "home";
 
-  function loadState() {
-    try {
-      const stored = JSON.parse(window.localStorage.getItem(storageKey) || "null");
-      if (stored && stored.version === 1 && Array.isArray(stored.inventory)) {
-        return {
-          version: 1,
-          wounds: Number.isFinite(stored.wounds) ? Math.max(0, Math.min(3, Math.floor(stored.wounds))) : 0,
-          inventory: stored.inventory.filter((item) => item && typeof item.name === "string" && Number.isFinite(item.quantity)),
-          exploration: stored.exploration && Number.isFinite(stored.exploration.startedAt)
-            ? stored.exploration
-            : null,
-        };
-      }
-    } catch (_) {
-      // Invalid or unavailable local storage falls back to a fresh demo state.
-    }
-    return { version: 1, wounds: 0, inventory: [], exploration: null };
+  function readJson(id) { try { return JSON.parse(document.getElementById(id)?.textContent || "{}"); } catch (_) { return {}; } }
+  function num(value, fallback) { return Number.isFinite(Number(value)) ? Number(value) : (fallback || 0); }
+  function initialState() {
+    const maximum = num(hpData.maximum, 1);
+    return { version: 1, activeView: location.hash.slice(1) || "home", currentLocationId: "camp", timeOfDay: "night", mechanismDetailsVisible: false, unreadLog: false, character: { level: num(character.level, 1), experience: num(character.experience_points, 0), hpCurrent: num(hpData.current, maximum), hpMaximum: maximum, injuries: 0, injuryLimit: 3, tactic: "balanced" }, currency: { gold: 4, silver: 12, copper: 30 }, inventory: [], bank: [], equipment: {}, quests: data.quests.map((item) => Object.assign({}, item, { status: "available", progress: 0 })), messages: data.messages.map((item) => Object.assign({}, item)), logs: [], exploration: null };
   }
+  function cleanItems(items) { return Array.isArray(items) ? items.filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && num(item.quantity) > 0).map((item) => Object.assign({}, item, { quantity: Math.floor(num(item.quantity, 1)) })) : []; }
+  function normalize(value) { value.currentLocationId = locations[value.currentLocationId] ? value.currentLocationId : "camp"; value.activeView = typeof value.activeView === "string" ? value.activeView : "home"; value.character = Object.assign(initialState().character, value.character || {}); value.character.hpMaximum = Math.max(1, num(value.character.hpMaximum, 1)); value.character.hpCurrent = Math.max(0, Math.min(value.character.hpMaximum, num(value.character.hpCurrent, value.character.hpMaximum))); value.character.injuries = Math.max(0, Math.min(3, Math.floor(num(value.character.injuries, 0)))); value.currency = Object.assign({ gold: 4, silver: 12, copper: 30 }, value.currency || {}); value.inventory = cleanItems(value.inventory); value.bank = cleanItems(value.bank); value.logs = Array.isArray(value.logs) ? value.logs.filter((item) => item && typeof item.message === "string") : []; value.quests = Array.isArray(value.quests) ? value.quests : initialState().quests; value.messages = Array.isArray(value.messages) ? value.messages : data.messages.map((item) => Object.assign({}, item)); return value; }
+  function loadState() { const fresh = initialState(); try { const saved = JSON.parse(localStorage.getItem(storageKey) || "null"); return saved && saved.version === 1 ? normalize(Object.assign({}, fresh, saved)) : fresh; } catch (_) { return fresh; } }
+  function save() { try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch (_) {} }
+  function definition(id) { return data.items.find((item) => item.id === id) || { id: id, name: id, type: "其他", description: "" }; }
+  function currentLocation() { return locations[state.currentLocationId] || locations.camp; }
+  function findItem(list, id) { return list.find((item) => item.id === id); }
+  function addItem(list, id, quantity) { const item = findItem(list, id); const def = definition(id); if (item) item.quantity += quantity || 1; else list.push(Object.assign({}, def, { quantity: quantity || 1 })); }
+  function removeItem(list, id, quantity) { const item = findItem(list, id); const amount = quantity || 1; if (!item || item.quantity < amount) return false; item.quantity -= amount; if (item.quantity <= 0) list.splice(list.indexOf(item), 1); return true; }
+  function copperTotal() { return state.currency.gold * 100 + state.currency.silver * 10 + state.currency.copper; }
+  function addCopper(amount) { state.currency.copper += amount; while (state.currency.copper >= 10) { state.currency.copper -= 10; state.currency.silver += 1; } while (state.currency.silver >= 10) { state.currency.silver -= 10; state.currency.gold += 1; } }
+  function spendCopper(amount) { if (copperTotal() < amount) return false; let total = copperTotal() - amount; state.currency.gold = Math.floor(total / 100); total %= 100; state.currency.silver = Math.floor(total / 10); state.currency.copper = total % 10; return true; }
+  function escapeHtml(value) { return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])); }
+  function timeText(value) { try { return new Date(value || Date.now()).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }); } catch (_) { return ""; } }
 
-  const state = loadState();
+  function appendLog(message, type, detail) { state.logs.push({ id: "log-" + Date.now() + "-" + Math.random().toString(16).slice(2), type: type || "story", message: message, detail: detail || "", createdAt: new Date().toISOString(), locationId: state.currentLocationId, read: false }); state.unreadLog = true; save(); renderLogs(); }
+  function seedLogs() { if (state.logs.length) return; state.logs = [{ id: "seed-1", type: "story", message: "暮色漫过山脊。你沿着松林里一串摇晃的灯火，走到了山道的尽头。", read: true }, { id: "seed-2", type: "system", message: (character.name || "你") + " 抵达了冒险者营地。", read: true }, { id: "seed-3", type: "story", message: "篝火旁，老向导正用一块炭笔在羊皮地图上画圈。", read: true }, { id: "seed-4", type: "rumor", message: data.rumors[0] || "山路深处有新的足迹。", read: true }, { id: "seed-5", type: "combat", message: "你对训练假人造成了 5 点伤害。", detail: "攻击检定 d20（14）+ 奥法 +7 = 21，命中 AC 12。伤害掷骰 1d6（3）+ 智力调整值 +4。", read: true }]; save(); }
+  function renderLogs() { const filter = els.filter?.value || "all"; els.log.replaceChildren(); state.logs.filter((item) => filter === "all" || item.type === filter).forEach((item) => { const node = document.createElement("p"); node.className = "log-" + (item.type || "story"); node.innerHTML = '<span class="log-time">' + escapeHtml(timeText(item.createdAt)) + "</span>" + escapeHtml(item.message) + (item.detail ? '<span class="log-detail" ' + (state.mechanismDetailsVisible ? "" : "hidden") + ">" + escapeHtml(item.detail) + "</span>" : ""); els.log.append(node); }); els.newLog.hidden = !state.unreadLog; }
+  function markRead() { state.unreadLog = false; state.logs.forEach((item) => { item.read = true; }); save(); els.newLog.hidden = true; }
+  function renderSidebar() { document.querySelectorAll(".character-wounds-value").forEach((item) => { item.textContent = String(state.character.injuries); }); const level = document.getElementById("sidebar-level"); if (level) level.textContent = "Lv. " + state.character.level; const hp = document.getElementById("sidebar-hp"); if (hp) { hp.value = state.character.hpCurrent; hp.max = state.character.hpMaximum; } document.querySelectorAll(".health strong").forEach((item) => { item.textContent = state.character.hpCurrent + " / " + state.character.hpMaximum; }); const threshold = state.character.level >= maxLevel ? 1000 : state.character.level === 1 ? 300 : 900; const xp = document.getElementById("sidebar-experience"); if (xp) { xp.value = Math.min(state.character.experience, threshold); xp.max = threshold; } const xpText = document.getElementById("sidebar-experience-text"); if (xpText) xpText.textContent = state.character.experience + " / " + threshold; const currency = document.getElementById("sidebar-currency"); if (currency) currency.textContent = state.currency.gold + " 金 " + state.currency.silver + " 银 " + state.currency.copper + " 铜"; const place = document.getElementById("sidebar-location"); if (place) place.textContent = currentLocation().name; }
+  function renderScene() { const place = currentLocation(); els.sceneTitle.innerHTML = '<svg class="game-icon" aria-hidden="true"><use href="#camp"></use></svg>' + escapeHtml(place.name); els.sceneDescription.textContent = place.description; els.sceneTime.innerHTML = '<svg class="game-icon" aria-hidden="true"><use href="#rest"></use></svg>' + (state.timeOfDay === "day" ? "白昼" : "入夜"); const heading = document.querySelector(".exploration-controls h3"); const description = document.querySelector(".exploration-controls p"); if (heading) heading.textContent = "探索 " + place.name; if (description) description.textContent = "地区等级 " + place.level + " · 风险 " + place.risk + " · 预计 " + place.minutes + " 分钟"; }
+  function renderStatus() { const expedition = state.exploration; const running = expedition && expedition.status === "running"; els.start.disabled = running || state.character.hpCurrent <= 0; els.start.textContent = state.character.hpCurrent <= 0 ? "生命值不足" : running ? "探索中…" : "开始探索"; if (!expedition) { els.status.hidden = true; return; } els.status.hidden = false; if (!running) { els.statusTitle.textContent = "探索完成"; els.statusDetail.textContent = "结果已写入日志和背包"; els.progress.value = 100; els.percent.textContent = "100%"; return; } const progress = Math.max(0, Math.min(100, Math.floor((Date.now() - expedition.startedAt) / expedition.durationMs * 100))); els.statusTitle.textContent = "正在探索"; els.statusDetail.textContent = "正在搜索 " + currentLocation().name; els.progress.value = progress; els.percent.textContent = progress + "%"; if (progress >= 100) completeExploration(); }
+  function startExploration() { if (state.exploration?.status === "running" || state.character.hpCurrent <= 0) return; state.exploration = { status: "running", startedAt: Date.now(), durationMs: 8000, locationId: state.currentLocationId, resultIndex: state.exploration?.resultIndex || 0 }; save(); appendLog("你开始探索" + currentLocation().name + "。", "system"); renderStatus(); if (explorationTimer) clearInterval(explorationTimer); explorationTimer = setInterval(renderStatus, 100); }
+  function completeExploration() { if (!state.exploration || state.exploration.status !== "running") return; state.exploration.status = "complete"; const result = data.explorationResults[state.exploration.resultIndex % data.explorationResults.length] || { type: "story", message: "你完成了一次探索。" }; state.exploration.resultIndex = (state.exploration.resultIndex + 1) % Math.max(1, data.explorationResults.length); if (result.item) addItem(state.inventory, result.item, 1); if (result.silver) addCopper(result.silver * 10); if (result.damage) { state.character.hpCurrent = Math.max(0, state.character.hpCurrent - result.damage); state.character.injuries = Math.min(3, state.character.injuries + 1); } if (result.experience) awardExperience(result.experience); if (result.questProgress) { const quest = state.quests.find((item) => item.id === "bell"); if (quest) { quest.status = "active"; quest.progress = 1; } } appendLog(result.message, result.type, result.detail); save(); renderAll(); if (explorationTimer) { clearInterval(explorationTimer); explorationTimer = null; } }
+  function awardExperience(amount) { state.character.experience += amount; const next = state.character.level + 1; const target = next === 2 ? 300 : 900; if (next <= maxLevel && state.character.experience >= target) { state.character.level = next; state.character.hpMaximum += 4; state.character.hpCurrent = state.character.hpMaximum; appendLog("你升至 Lv. " + state.character.level + "，生命值恢复至 " + state.character.hpMaximum + "。", "reward"); } }
 
-  function saveState() {
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(state));
-    } catch (_) {
-      // The current interaction remains usable when storage is unavailable.
-    }
+  function updateNavigation() { els.buttons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.feature === state.activeView))); }
+  function closePanel() { els.panel.hidden = true; els.adventurePanel.classList.remove("with-feature-panel"); if (state.activeView === "bag" || state.activeView === "character") { state.activeView = panelReturnView; updateNavigation(); save(); } }
+  function openPanel(feature) { panelReturnView = state.activeView === "bag" || state.activeView === "character" ? "home" : state.activeView; state.activeView = feature; els.panel.hidden = false; els.adventurePanel.classList.add("with-feature-panel"); els.panelTitle.textContent = feature === "bag" ? "背包" : "角色"; if (feature === "bag") renderBag(); else { els.panelContent.replaceChildren(els.characterPanel.querySelector(".character-sheet").cloneNode(true)); renderSidebar(); } updateNavigation(); save(); }
+  function showView(feature) { state.activeView = feature; location.hash = feature === "home" ? "" : feature; closePanel(); const isLog = feature === "home" || feature === "explore"; els.adventureView.hidden = !isLog; els.placeholder.hidden = isLog; els.controls.hidden = feature !== "explore"; if (!isLog) renderFeature(feature); updateNavigation(); save(); }
+  function showFeature(button) { const feature = button.dataset.feature; setMenu(false); if (feature === "bag" || feature === "character") openPanel(feature); else showView(feature); }
+  function action(label, name, id) { return '<button type="button" class="action-button" data-action="' + name + '" data-id="' + (id || "") + '">' + label + '</button>'; }
+  function section(title, html) { const node = document.createElement("section"); node.className = "feature-section"; node.innerHTML = "<h3>" + title + "</h3>" + html; return node; }
+  function row(name, detail, button) { return '<div class="table-row"><div><strong>' + name + '</strong><span>' + detail + '</span></div>' + (button || "") + '</div>'; }
+  function renderBag() {
+    els.panelContent.replaceChildren();
+    els.panelContent.innerHTML = '<div class="panel-toolbar"><strong>物品 ' + state.inventory.reduce((sum, item) => sum + item.quantity, 0) + ' 件</strong><span>' + state.currency.gold + ' 金 · ' + state.currency.silver + ' 银 · ' + state.currency.copper + ' 铜</span></div><label class="inline-filter">筛选 <select id="bag-filter"><option value="all">全部</option><option>消耗品</option><option>材料</option><option>任务物品</option><option>其他</option></select></label>';
+    const list = document.createElement("div"); list.className = "item-list"; els.panelContent.append(list);
+    const render = () => { list.replaceChildren(); const filter = document.getElementById("bag-filter").value; state.inventory.filter((item) => filter === "all" || item.type === filter).forEach((item) => { const node = document.createElement("article"); node.className = "item-row"; node.innerHTML = '<div><strong>' + escapeHtml(item.name) + '</strong><span>' + escapeHtml(item.type + " · " + (item.description || "")) + '</span></div><b>×' + item.quantity + '</b><div class="row-actions"><button data-action="use" data-id="' + item.id + '">使用</button><button data-action="bank-item" data-id="' + item.id + '">存入银行</button><button data-action="drop" data-id="' + item.id + '">丢弃</button></div>'; list.append(node); }); if (!list.children.length) list.innerHTML = '<div class="bag-empty">没有符合筛选条件的物品。</div>'; };
+    document.getElementById("bag-filter").addEventListener("change", render); list.addEventListener("click", handleAction); render();
   }
-
-  function setMenuOpen(open) {
-    moreButton.setAttribute("aria-expanded", String(open));
-    moreButton.querySelector("span").textContent = open ? "收起" : "更多";
+  function renderFeature(feature) {
+    const button = document.querySelector('[data-feature="' + feature + '"]');
+    els.featureTitle.textContent = button ? button.textContent.trim() : feature; els.featureDescription.textContent = copy[feature] || "查看当前冒险相关信息。"; els.featureContent.replaceChildren();
+    const renderers = { rest: renderRest, tactics: renderTactics, income: renderIncome, bank: renderBank, shop: renderShop, workshop: renderWorkshop, guild: renderGuild, arena: renderArena, training: renderTraining, quests: renderQuests, board: renderBoard, party: renderParty, travel: renderTravel, mail: renderMail };
+    (renderers[feature] || renderSimple)(els.featureContent);
   }
-
-  function setCharacterOpen(open) {
-    characterToggle.setAttribute("aria-expanded", String(open));
+  function renderSimple(container) { container.append(section("当前状态", "<p>该模块的本地演示数据已准备。</p>")); }
+  function renderRest(container) { container.append(section("恢复生命", '<p>短休恢复 25% 生命值，长休恢复全部生命值并减少一次受伤。</p><div class="action-row">' + action("短休", "short-rest") + action("长休", "long-rest") + "</div>")); container.addEventListener("click", handleAction); }
+  function renderTactics(container) { container.append(section("战斗倾向", [["careful", "谨慎", "降低受伤风险"], ["balanced", "均衡", "保持默认结果"], ["aggressive", "激进", "提高战斗收益"]].map((item) => '<button class="choice-button ' + (state.character.tactic === item[0] ? "selected" : "") + '" data-action="tactic" data-id="' + item[0] + '"><strong>' + item[1] + '</strong><span>' + item[2] + '</span></button>').join(""))); container.addEventListener("click", handleAction); }
+  function renderIncome(container) { container.append(section("城镇工作", [ ["tavern", "在酒馆帮工", "3 银 · 需要 10 分钟"], ["scribe", "为商会抄写文书", "5 银 · 需要 20 分钟"], ["gate", "协助城门守卫", "8 银 · 需要 30 分钟"] ].map((item) => row(item[1], item[2], action("开始", "income", item[0]))).join(""))); container.addEventListener("click", handleAction); }
+  function renderBank(container) { container.append(section("银行物品", '<p>背包 ' + state.inventory.length + ' 类 · 银行 ' + state.bank.length + ' 类</p><div class="bank-columns"><div><h4>背包</h4>' + renderItemRows(state.inventory, "bank") + '</div><div><h4>银行</h4>' + renderItemRows(state.bank, "inventory") + '</div></div>' + action("整理银行", "sort-bank"))); container.addEventListener("click", handleAction); }
+  function renderItemRows(items, destination) { return items.length ? items.map((item) => row(escapeHtml(item.name), "×" + item.quantity, action(destination === "bank" ? "存入" : "取回", "move-item", destination + ":" + item.id))).join("") : '<p class="muted">暂无物品</p>'; }
+  function renderShop(container) { container.append(section("补给商店", data.shopItems.map((id) => { const item = definition(id); return row(escapeHtml(item.name), escapeHtml(item.type + " · " + item.description), '<b>' + item.price + ' 银</b>' + action("购买", "buy", id)); }).join(""))); container.addEventListener("click", handleAction); }
+  function renderWorkshop(container) { container.append(section("配方", data.recipes.map((recipe) => row(escapeHtml(recipe.name), escapeHtml(recipe.ingredients.map((item) => definition(item.id).name + " ×" + item.quantity).join("、") + " · " + recipe.gold + " 银"), action("制作", "craft", recipe.id))).join(""))); container.addEventListener("click", handleAction); }
+  function renderGuild(container) { container.append(section("组织关系", [["冒险者公会", "友善", 24], ["城市贤者协会", "中立", 8], ["码头商会", "陌生", 0]].map((item) => row(item[0], "声望等级 " + item[1], "<b>" + item[2] + " / 100</b>")).join(""))); }
+  function renderArena(container) { container.append(section("竞技挑战", "<p>挑战等级 1 · 预计奖励 6 银 · 失败风险中</p>" + action("开始挑战", "arena"))); container.addEventListener("click", handleAction); }
+  function renderTraining(container) { container.append(section("训练项目", ["察觉", "隐匿", "奥秘"].map((skill) => row(skill, "当前加值 · 训练需要 5 银", action("训练", "train", skill))).join(""))); container.addEventListener("click", handleAction); }
+  function renderQuests(container) { container.append(section("任务列表", state.quests.map((quest) => { const button = quest.status === "available" ? action("接受", "accept-quest", quest.id) : quest.status === "complete" ? action("领取", "claim-quest", quest.id) : '<b>' + (quest.status === "active" ? "进行中" : "已领取") + '</b>'; return '<div class="quest-row"><div><strong>' + escapeHtml(quest.title) + '</strong><span>' + escapeHtml(quest.description) + '</span><small>进度 ' + (quest.progress || 0) + ' / 1 · 奖励 ' + quest.rewardExperience + ' XP、' + quest.rewardGold + ' 银</small></div>' + button + '</div>'; }).join(""))); container.addEventListener("click", handleAction); }
+  function renderBoard(container) { container.append(section("世界传闻", data.rumors.map((item) => '<p class="bullet-note">' + escapeHtml(item) + '</p>').join(""))); }
+  function renderParty(container) { container.append(section("当前队伍", "<p>当前没有队伍。</p>" + action("创建模拟队伍", "create-party"))); container.addEventListener("click", handleAction); }
+  function renderTravel(container) { container.append(section("可前往地点", data.locations.filter((item) => item.id !== state.currentLocationId).map((place) => row(escapeHtml(place.name), escapeHtml(place.region + " · 等级 " + place.level + " · 风险 " + place.risk), action("旅行", "travel", place.id))).join(""))); container.addEventListener("click", handleAction); }
+  function renderMail(container) { const unread = state.messages.filter((item) => !item.read).length; container.append(section("邮件 · 未读 " + unread, '<div class="mail-list">' + state.messages.map((item) => '<article class="mail-row ' + (item.read ? "read" : "unread") + '"><div><strong>' + escapeHtml(item.title) + '</strong><p>' + escapeHtml(item.body) + '</p></div>' + action(item.read ? "删除" : "标记已读", item.read ? "delete-mail" : "read-mail", item.id) + '</article>').join("") + '</div><div class="action-row">' + action("全部标记已读", "read-all-mail") + action("重置本地演示进度", "reset") + '</div>')); container.addEventListener("click", handleAction); }
+  function rest(longRest) { if (state.character.hpCurrent >= state.character.hpMaximum && (!longRest || state.character.injuries === 0)) { appendLog("你的状态已经适合继续冒险，无需休息。", "warning"); return; } state.character.hpCurrent = longRest ? state.character.hpMaximum : Math.min(state.character.hpMaximum, state.character.hpCurrent + Math.max(1, Math.ceil(state.character.hpMaximum * 0.25))); if (longRest) { state.character.injuries = Math.max(0, state.character.injuries - 1); state.timeOfDay = state.timeOfDay === "night" ? "day" : "night"; } appendLog(longRest ? "你完成了长休，生命值恢复并处理了一处伤势。" : "你完成了短休，恢复了一部分生命值。", "system"); }
+  function buy(id) { const item = definition(id); if (!spendCopper(Number(item.price || 0) * 10)) { appendLog("你没有足够的钱购买 " + item.name + "。", "warning"); return; } addItem(state.inventory, id, 1); appendLog("你购买了 " + item.name + "。", "reward"); }
+  function craft(id) { const recipe = data.recipes.find((item) => item.id === id); if (!recipe) return; const materialsReady = recipe.ingredients.every((item) => findItem(state.inventory, item.id) && findItem(state.inventory, item.id).quantity >= item.quantity); if (!materialsReady || !spendCopper(Number(recipe.gold || 0) * 10)) { appendLog("材料或钱币不足，无法制作。", "warning"); return; } recipe.ingredients.forEach((item) => removeItem(state.inventory, item.id, item.quantity)); addItem(state.inventory, recipe.output.id, recipe.output.quantity); appendLog("你制作了 " + recipe.name + "。", "reward"); }
+  function handleAction(event) {
+    const button = event.target.closest("[data-action]"); if (!button) return; const actionName = button.dataset.action; const id = button.dataset.id;
+    if (actionName === "short-rest") rest(false); else if (actionName === "long-rest") rest(true); else if (actionName === "tactic") { state.character.tactic = id; appendLog("战术倾向已调整。", "system"); }
+    else if (actionName === "income") { const reward = { tavern: 3, scribe: 5, gate: 8 }[id] || 0; addCopper(reward * 10); appendLog("你完成了城镇工作，获得 " + reward + " 银。", "reward"); }
+    else if (actionName === "bank-item") { const item = definition(id); if (removeItem(state.inventory, id, 1)) { addItem(state.bank, id, 1); appendLog("你将 " + item.name + " 存入了银行。", "system"); } }
+    else if (actionName === "drop") { const item = definition(id); if (removeItem(state.inventory, id, 1)) appendLog("你丢弃了 " + item.name + "。", "warning"); }
+    else if (actionName === "use") { useItem(id); }
+    else if (actionName === "move-item") { const parts = id.split(":"); const destination = parts[0] === "bank" ? state.bank : state.inventory; const source = parts[0] === "bank" ? state.inventory : state.bank; if (removeItem(source, parts[1], 1)) { addItem(destination, parts[1], 1); appendLog(parts[0] === "bank" ? "你将物品存入银行。" : "你从银行取回了物品。", "system"); } }
+    else if (actionName === "sort-bank") { state.bank.sort((a, b) => (a.type + a.name).localeCompare(b.type + b.name, "zh-CN")); appendLog("你整理了银行物品。", "system"); }
+    else if (actionName === "buy") buy(id); else if (actionName === "craft") craft(id); else if (actionName === "arena") arena(); else if (actionName === "train") train(id); else if (actionName === "accept-quest") acceptQuest(id); else if (actionName === "claim-quest") claimQuest(id); else if (actionName === "create-party") appendLog("你创建了一个等待队友加入的模拟队伍。", "system"); else if (actionName === "read-mail") setMail(id, true); else if (actionName === "delete-mail") state.messages = state.messages.filter((item) => item.id !== id); else if (actionName === "read-all-mail") state.messages.forEach((item) => { item.read = true; }); else if (actionName === "travel" || actionName === "reset") confirmAction(actionName, id);
+    save(); renderAll(); if (!els.placeholder.hidden) renderFeature(state.activeView);
   }
+  function useItem(id) { if (id !== "healing-potion") { appendLog("这件物品目前无法直接使用。", "warning"); return; } if (state.character.hpCurrent >= state.character.hpMaximum) { appendLog("你的生命值已经全满。", "warning"); return; } removeItem(state.inventory, id, 1); state.character.hpCurrent = Math.min(state.character.hpMaximum, state.character.hpCurrent + 8); appendLog("你饮下治疗药水，恢复了生命值。", "reward"); }
+  function arena() { const damage = state.character.tactic === "aggressive" ? 4 : state.character.tactic === "careful" ? 1 : 2; state.character.hpCurrent = Math.max(0, state.character.hpCurrent - damage); addCopper(60); appendLog("你完成了竞技挑战，获得 6 银并受到 " + damage + " 点伤害。", "combat", "竞技检定通过，挑战结果已结算。"); }
+  function train(skill) { if (!spendCopper(50)) { appendLog("训练需要 5 银，你的钱币不足。", "warning"); return; } appendLog("你在训练场练习了" + skill + "。", "system"); }
+  function acceptQuest(id) { const quest = state.quests.find((item) => item.id === id); if (quest && quest.status === "available") { quest.status = "active"; appendLog("你接受了任务「" + quest.title + "」。", "system"); } }
+  function claimQuest(id) { const quest = state.quests.find((item) => item.id === id); if (!quest || quest.status !== "complete") return; quest.status = "claimed"; awardExperience(quest.rewardExperience); addCopper(quest.rewardGold * 10); appendLog("你领取了任务「" + quest.title + "」的奖励。", "reward"); }
+  function setMail(id, read) { const message = state.messages.find((item) => item.id === id); if (message) message.read = read; }
+  function confirmAction(actionName, id) { pendingConfirm = { actionName: actionName, id: id }; const reset = actionName === "reset"; const message = reset ? "只清除当前角色的本地模拟数据，不影响登录和服务端角色。" : "确认前往" + (locations[id] ? locations[id].name : "目标地点") + "吗？当前探索进度会保留。"; if (els.dialog && typeof els.dialog.showModal === "function") { els.dialogTitle.textContent = reset ? "重置本地演示进度" : "确认旅行"; els.dialogMessage.textContent = message; els.dialog.showModal(); } else if (window.confirm(message)) executeConfirm(); }
+  function executeConfirm() { if (!pendingConfirm) return; const task = pendingConfirm; pendingConfirm = null; if (task.actionName === "reset") { localStorage.removeItem(storageKey); window.location.reload(); return; } state.currentLocationId = locations[task.id] ? task.id : "camp"; appendLog("你旅行到了" + currentLocation().name + "。", "system"); showView("home"); }
+  function setMenu(open) { if (!els.more) return; els.more.setAttribute("aria-expanded", String(open)); const text = els.more.querySelector("span"); if (text) text.textContent = open ? "收起" : "更多"; }
+  function setCharacterOpen(open) { if (els.characterToggle) els.characterToggle.setAttribute("aria-expanded", String(open)); }
+  function renderAll() { renderSidebar(); renderScene(); renderLogs(); renderStatus(); updateNavigation(); }
 
-  function updateNavigation() {
-    const selected = openPanel || currentView;
-    buttons.forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.feature === selected));
-    });
-  }
-
-  function readDetailPreference() {
-    try {
-      return window.localStorage.getItem(detailStorageKey) === "true";
-    } catch (_) {
-      return false;
-    }
-  }
-
-  function setLogDetailsVisible(visible, persist = true) {
-    detailEntries.forEach((entry) => {
-      entry.hidden = !visible;
-    });
-    if (detailToggle) {
-      detailToggle.setAttribute("aria-expanded", String(visible));
-      detailToggle.textContent = "机制明细：" + (visible ? "显示" : "隐藏");
-    }
-    if (persist) {
-      try {
-        window.localStorage.setItem(detailStorageKey, String(visible));
-      } catch (_) {
-        // Keep the current page interaction available without storage.
-      }
-    }
-  }
-
-  function appendLog(message, className = "") {
-    const entry = document.createElement("p");
-    if (className) entry.className = className;
-    entry.textContent = message;
-    logEntries.append(entry);
-    logEntries.scrollTop = logEntries.scrollHeight;
-  }
-
-  function renderBagPanel() {
-    featurePanelTitle.textContent = "背包";
-    featurePanelContent.replaceChildren();
-    const summary = document.createElement("p");
-    summary.className = "bag-summary";
-    const total = state.inventory.reduce((sum, item) => sum + item.quantity, 0);
-    summary.textContent = `物品 ${total} 件`;
-    featurePanelContent.append(summary);
-
-    if (state.inventory.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "bag-empty";
-      empty.textContent = "背包暂时是空的。完成探索后，发现的物品会出现在这里。";
-      featurePanelContent.append(empty);
-      return;
-    }
-
-    const list = document.createElement("ul");
-    list.className = "bag-list";
-    state.inventory.forEach((item) => {
-      const row = document.createElement("li");
-      row.className = "bag-item";
-      const name = document.createElement("strong");
-      name.textContent = item.name;
-      const detail = document.createElement("span");
-      detail.textContent = `${item.description || "探索发现"} · 数量 ${item.quantity}`;
-      row.append(name, detail);
-      list.append(row);
-    });
-    featurePanelContent.append(list);
-  }
-
-  function renderCharacterWounds() {
-    document.querySelectorAll(".character-wounds-value").forEach((element) => {
-      element.textContent = String(state.wounds);
-    });
-  }
-
-  function renderCharacterPanel() {
-    featurePanelTitle.textContent = "角色";
-    const sheet = characterPanel.querySelector(".character-sheet").cloneNode(true);
-    featurePanelContent.replaceChildren(sheet);
-    renderCharacterWounds();
-  }
-
-  function openFeaturePanel(feature) {
-    if (openPanel === feature) {
-      openPanel = null;
-      featurePanel.hidden = true;
-      adventurePanel.classList.remove("with-feature-panel");
-      updateNavigation();
-      return;
-    }
-    if (currentView !== "home" && currentView !== "explore") {
-      currentView = "home";
-      adventureView.hidden = false;
-      placeholder.hidden = true;
-      explorationControls.hidden = true;
-    }
-    openPanel = feature;
-    adventurePanel.classList.add("with-feature-panel");
-    featurePanel.hidden = false;
-    if (feature === "bag") renderBagPanel();
-    else renderCharacterPanel();
-    updateNavigation();
-  }
-
-  function showFeature(button) {
-    const feature = button.dataset.feature;
-    setMenuOpen(false);
-    if (feature === "bag" || feature === "character") {
-      openFeaturePanel(feature);
-      return;
-    }
-
-    openPanel = null;
-    featurePanel.hidden = true;
-    adventurePanel.classList.remove("with-feature-panel");
-    currentView = feature;
-    const showLog = feature === "home" || feature === "explore";
-    adventureView.hidden = !showLog;
-    placeholder.hidden = showLog;
-    explorationControls.hidden = feature !== "explore";
-    if (!showLog) {
-      featureTitle.textContent = button.textContent.trim();
-      featureDescription.textContent = featureCopy[feature] || "查看当前冒险相关信息。";
-    }
-    updateNavigation();
-  }
-
-  function renderExplorationStatus() {
-    const expedition = state.exploration;
-    const running = expedition && expedition.status === "running";
-    startExplorationButton.disabled = Boolean(running);
-    startExplorationButton.textContent = running ? "探索中…" : "开始探索";
-    if (!expedition) {
-      explorationStatus.hidden = true;
-      return;
-    }
-
-    explorationStatus.hidden = false;
-    if (!running) {
-      explorationStatusTitle.textContent = "探索完成";
-      explorationStatusDetail.textContent = "发现物品，结果已写入日志和背包";
-      explorationProgress.value = 100;
-      explorationPercent.textContent = "100%";
-      return;
-    }
-
-    const elapsed = Date.now() - expedition.startedAt;
-    const progress = Math.max(0, Math.min(100, Math.floor((elapsed / expedition.durationMs) * 100)));
-    explorationStatusTitle.textContent = "正在探索";
-    explorationStatusDetail.textContent = "搜索旧路与断塔周边";
-    explorationProgress.value = progress;
-    explorationPercent.textContent = `${progress}%`;
-    if (progress >= 100) completeExploration();
-  }
-
-  function completeExploration() {
-    if (!state.exploration || state.exploration.status !== "running") return;
-    state.exploration.status = "complete";
-    const item = state.inventory.find((entry) => entry.id === "old-coin");
-    if (item) item.quantity += 1;
-    else state.inventory.push({ id: "old-coin", name: "旧铜币", quantity: 1, description: "沿河谷探索发现" });
-    saveState();
-    appendLog("你在河滩的碎石间找到一枚旧铜币。", "log-note");
-    if (openPanel === "bag") renderBagPanel();
-    renderExplorationStatus();
-  }
-
-  function startExploration() {
-    if (state.exploration && state.exploration.status === "running") return;
-    state.exploration = { status: "running", startedAt: Date.now(), durationMs: explorationDuration };
-    saveState();
-    appendLog("你开始沿河谷搜索旧路与断塔周边。", "log-arrival");
-    renderExplorationStatus();
-    if (explorationTimer) window.clearInterval(explorationTimer);
-    explorationTimer = window.setInterval(renderExplorationStatus, 100);
-  }
-
-  buttons.forEach((button) => button.addEventListener("click", () => showFeature(button)));
-  returnButton.addEventListener("click", () => {
-    const home = document.querySelector('[data-feature="home"]');
-    showFeature(home);
-    home.focus();
-  });
-  featurePanelClose.addEventListener("click", () => {
-    openPanel = null;
-    featurePanel.hidden = true;
-    adventurePanel.classList.remove("with-feature-panel");
-    updateNavigation();
-  });
-  moreButton.addEventListener("click", () => {
-    setMenuOpen(moreButton.getAttribute("aria-expanded") !== "true");
-  });
-  characterToggle.addEventListener("click", () => {
-    const open = characterToggle.getAttribute("aria-expanded") !== "true";
-    setCharacterOpen(open);
-  });
-  startExplorationButton.addEventListener("click", startExploration);
-  if (detailToggle) {
-    detailToggle.addEventListener("click", () => {
-      const visible = detailToggle.getAttribute("aria-expanded") === "true";
-      setLogDetailsVisible(!visible);
-    });
-    setLogDetailsVisible(readDetailPreference(), false);
-  }
-  mobile.addEventListener("change", () => {
-    setMenuOpen(false);
-    setCharacterOpen(false);
-  });
-  if (logout) {
-    logout.addEventListener("click", async () => {
-      logout.disabled = true;
-      try {
-        await fetch("/api/v1/auth/logout", { method: "POST" });
-      } catch (_) {}
-      window.location.assign("/login");
-    });
-  }
-
-  updateNavigation();
-  renderCharacterWounds();
-  renderExplorationStatus();
-  if (state.exploration && state.exploration.status === "running") {
-    explorationTimer = window.setInterval(renderExplorationStatus, 100);
-  }
+  els.buttons.forEach((button) => button.addEventListener("click", () => showFeature(button)));
+  els.panelClose.addEventListener("click", closePanel); els.returnButton.addEventListener("click", () => showView("home")); els.start.addEventListener("click", startExploration); els.filter.addEventListener("change", renderLogs);
+  els.detail.addEventListener("click", () => { state.mechanismDetailsVisible = !state.mechanismDetailsVisible; els.detail.setAttribute("aria-expanded", String(state.mechanismDetailsVisible)); els.detail.textContent = "机制明细：" + (state.mechanismDetailsVisible ? "显示" : "隐藏"); save(); renderLogs(); });
+  els.newLog.addEventListener("click", () => { els.log.scrollTop = els.log.scrollHeight; markRead(); }); els.log.addEventListener("scroll", () => { if (els.log.scrollHeight - els.log.scrollTop - els.log.clientHeight < 24) markRead(); });
+  els.more?.addEventListener("click", () => setMenu(els.more.getAttribute("aria-expanded") !== "true")); els.characterToggle?.addEventListener("click", () => setCharacterOpen(els.characterToggle.getAttribute("aria-expanded") !== "true"));
+  els.dialogConfirm?.addEventListener("click", () => { els.dialog.close(); executeConfirm(); }); els.dialogCancel?.addEventListener("click", () => { pendingConfirm = null; els.dialog.close(); });
+  els.logout?.addEventListener("click", async () => { els.logout.disabled = true; try { await fetch("/api/v1/auth/logout", { method: "POST" }); } catch (_) {} window.location.assign("/login"); });
+  seedLogs();
+  const hash = location.hash.slice(1); if (hash && document.querySelector('[data-feature="' + hash + '"]')) state.activeView = hash;
+  renderAll(); if (state.activeView === "bag" || state.activeView === "character") openPanel(state.activeView); else if (state.activeView === "home" || state.activeView === "explore") showView(state.activeView); else showView(state.activeView);
+  els.detail.setAttribute("aria-expanded", String(state.mechanismDetailsVisible)); els.detail.textContent = "机制明细：" + (state.mechanismDetailsVisible ? "显示" : "隐藏");
+  if (state.exploration?.status === "running") explorationTimer = setInterval(renderStatus, 100);
 })();

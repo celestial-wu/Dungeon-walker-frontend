@@ -239,6 +239,7 @@
   border-left: 3px solid #a3aaa0;
   border-radius: 4px;
 }
+.log-entries .log-time { float: right; color: #918675; font-size: .72em; line-height: 1.8; }
 .log-entries .game-icon { display: inline; vertical-align: -.2em; margin-right: .4em; }
 .log-entries strong { margin-right: .35em; }
 .log-entries .log-arrival { color: #2c5939; border-color: #577c45; background: #608e481a; }
@@ -257,6 +258,10 @@
 .feature-placeholder { padding: 24px var(--gutter); font-size: 16px; }
 .feature-placeholder h2 { margin-bottom: 12px; font: 600 24px var(--serif); }
 .return-to-adventure { font-size: 15px; }
+.scene-description { margin: -7px 0 16px 18px; color: #766f60; font-size: 14px; }
+.log-toolbar label { color: #6a6252; }
+.log-toolbar select { margin-left: auto; min-height: 28px; padding: 3px 8px; border: 1px solid #c9b98e; border-radius: 4px; color: #5f5a4e; background: #fbf8ef; font: inherit; font-size: 13px; }
+.log-toolbar #new-log-indicator { border-color: #5a8056; color: #35603c; background: #eef4e8; }
 
 /* Bag and character panels share the adventure area without replacing its log. */
 .feature-panel {
@@ -297,6 +302,44 @@
 .bag-item strong { display: block; color: #4c493f; font-size: 14px; }
 .bag-item span, .bag-empty { color: #82765b; font-size: 12px; }
 .bag-empty { display: grid; place-items: center; min-height: 86px; border-style: dashed; text-align: center; }
+.panel-toolbar { display: flex; align-items: center; gap: 18px; margin-bottom: 12px; color: #746b58; font-size: 13px; }
+.panel-toolbar strong { color: #4e5c4a; }
+.inline-filter { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 12px; color: #766f60; font-size: 13px; }
+.inline-filter select { padding: 5px 8px; border: 1px solid #c9b98e; border-radius: 4px; color: #5f5a4e; background: #fbf8ef; font: inherit; }
+.item-list, .table-list, .mail-list { display: grid; gap: 8px; }
+.item-row, .table-row, .quest-row, .mail-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #d8c795; border-left: 3px solid #9a7c3c; background: #f6f1e3; }
+.item-row > div:first-child, .table-row > div:first-child, .quest-row > div:first-child, .mail-row > div:first-child { min-width: 0; }
+.item-row strong, .table-row strong, .quest-row strong, .mail-row strong { display: block; color: #4c493f; font-size: 14px; }
+.item-row span, .table-row span, .quest-row span, .quest-row small, .mail-row p { display: block; margin: 2px 0 0; color: #81765f; font-size: 12px; }
+.item-row > b, .table-row > b { color: #785c25; white-space: nowrap; }
+.row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.action-button, .choice-button { min-height: 31px; padding: 5px 10px; border: 1px solid #a89870; border-radius: 4px; color: #4e5c4a; background: #fbf8ef; font: inherit; font-size: 13px; cursor: pointer; }
+.action-button:hover, .choice-button:hover { border-color: #704638; background: #f1e7d4; }
+.action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.feature-section { max-width: 960px; margin-bottom: 18px; }
+.feature-section h3 { margin: 0 0 9px; padding-bottom: 6px; border-bottom: 1px solid var(--rule); color: #704638; font: 600 18px var(--serif); }
+.feature-section p { margin: 7px 0; color: #716b5d; font-size: 14px; }
+.choice-grid { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 9px; }
+.choice-button { display: grid; gap: 4px; min-height: 76px; text-align: left; }
+.choice-button span { color: #81765f; font-size: 12px; }
+.choice-button.selected { border-color: #537853; background: #e8f0e5; box-shadow: inset 3px 0 #537853; }
+.bank-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 12px 0; }
+.bank-columns h4 { margin: 0 0 7px; color: #71613d; font-size: 14px; }
+.muted { color: #918675 !important; }
+.bullet-note { padding-left: 12px; border-left: 3px solid #8774aa; }
+.mail-row { align-items: start; border-left-color: #43748a; }
+.mail-row.unread { background: #edf3f1; }
+.mail-row p { margin-bottom: 0; }
+#game-toast { position: fixed; right: 22px; bottom: 96px; z-index: 5; max-width: min(360px, calc(100vw - 44px)); padding: 9px 14px; border: 1px solid #8c6b32; border-radius: 4px; color: #4b3b24; background: #fff7dc; box-shadow: 0 4px 12px #44382222; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .18s, transform .18s; }
+#game-toast.visible { opacity: 1; transform: translateY(0); }
+dialog { width: min(420px, calc(100vw - 32px)); border: 1px solid #bda979; border-radius: 5px; padding: 0; color: #4f4b41; background: #fbf8ef; box-shadow: 0 14px 40px #3e332c44; }
+dialog::backdrop { background: #2f2a2444; }
+dialog form { padding: 20px; }
+dialog h2 { margin: 0 0 10px; color: #704638; font: 600 20px var(--serif); }
+dialog p { margin: 0; color: #716b5d; font-size: 14px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.dialog-actions button { min-height: 34px; padding: 5px 12px; border: 1px solid #a89870; border-radius: 4px; background: #fbf8ef; color: #4e5c4a; font: inherit; cursor: pointer; }
+.dialog-actions .dialog-confirm { border-color: #754034; color: #fffaf0; background: #754034; }
 
 .exploration-controls {
   display: flex;
@@ -411,6 +454,7 @@
 }
 @media (max-width: 1020px) {
   .feature-nav { grid-template-columns: repeat(18, minmax(78px, 1fr)); padding: 7px 8px; }
+  .feature-nav { overflow-x: auto; }
 }
 @media (max-width: 760px) {
   .game-body {
@@ -465,4 +509,11 @@
   .exploration-start { width: 100%; }
   .feature-panel-heading { min-height: 48px; }
   .feature-panel-content { padding: 12px 14px 16px; }
+  .scene-description { margin-left: 12px; }
+  .choice-grid, .bank-columns { grid-template-columns: 1fr; }
+  .panel-toolbar { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .log-toolbar { flex-wrap: wrap; }
+  .log-toolbar select { margin-left: 0; }
+  .log-toolbar #log-detail-toggle { margin-left: auto; }
+  #game-toast { right: 14px; bottom: 86px; }
 }
