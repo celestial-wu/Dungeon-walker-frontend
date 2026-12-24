@@ -315,6 +315,7 @@
 .row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .action-button, .choice-button { min-height: 31px; padding: 5px 10px; border: 1px solid #a89870; border-radius: 4px; color: #4e5c4a; background: #fbf8ef; font: inherit; font-size: 13px; cursor: pointer; }
 .action-button:hover, .choice-button:hover { border-color: #704638; background: #f1e7d4; }
+.action-button:disabled, .choice-button:disabled { cursor: not-allowed; opacity: .58; }
 .action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .feature-section { max-width: 960px; margin-bottom: 18px; }
 .feature-section h3 { margin: 0 0 9px; padding-bottom: 6px; border-bottom: 1px solid var(--rule); color: #704638; font: 600 18px var(--serif); }

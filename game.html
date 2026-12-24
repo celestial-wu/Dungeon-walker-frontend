@@ -11,7 +11,7 @@
   <script src="{{ url_for('static', filename='game.js') }}" defer></script>
 </head>
 <body class="game-body" data-character-id="{{ character.id }}" data-username="{{ user.username }}">
-  <script id="game-bootstrap" type="application/json">{{ {"character": character, "ability_names": ability_names, "skill_names": catalog.skill_names}|tojson }}</script>
+  <script id="game-bootstrap" type="application/json">{{ {"character": character, "ability_names": ability_names, "skill_names": catalog.skill_names, "csrf_token": csrf_token}|tojson }}</script>
   {% set icons = url_for('static', filename='game-icons.svg') %}
   {% macro icon(name) -%}
     <svg class="game-icon" aria-hidden="true"><use href="{{ icons }}#{{ name }}"/></svg>
@@ -152,9 +152,9 @@
     <section class="adventure-log" id="adventure-view" aria-labelledby="scene-title" tabindex="0">
       <div class="scene-heading">
         <h2 id="scene-title">{{ icon('camp') }}冒险者营地</h2>
-        <span id="scene-time">{{ icon('rest') }} 入夜</span>
+        <span id="scene-time">{{ icon('rest') }} 正在同步</span>
       </div>
-      <p class="scene-description" id="scene-description">篝火照亮山道尽头的营地。</p>
+      <p class="scene-description" id="scene-description">正在读取服务端冒险状态。</p>
       <div class="log-toolbar">
         <label for="log-filter">冒险日志</label>
         <select id="log-filter" aria-label="筛选日志类型"><option value="all">全部记录</option><option value="story">叙事</option><option value="system">系统</option><option value="rumor">风声</option><option value="combat">战斗</option><option value="reward">奖励</option><option value="warning">警告</option></select>
@@ -163,20 +163,12 @@
           title="显示/隐藏攻击检定、伤害掷骰等机制明细">机制明细：隐藏</button>
       </div>
       <div role="log" aria-label="冒险记录" aria-live="polite" class="log-entries">
-        <p>暮色漫过山脊。你沿着松林里一串摇晃的灯火，走到了山道的尽头。</p>
-        <p class="log-arrival">{{ icon('pin') }}<strong>{{ character.name }}</strong> 抵达了冒险者营地。</p>
-        <p>篝火旁，老向导正用一块炭笔在羊皮地图上画圈。见你走近，他往旁边挪了挪，给你让出半截树桩。</p>
-        <p>「顺着河谷往北，过了石桥就能看见那座断塔。记着，听见钟声就往回走。」</p>
-        <p class="log-rumor">{{ icon('wind') }}<strong>传闻</strong> 守桥人说，断塔的铜钟早在三十年前就被人抬走了。</p>
-        <p class="log-combat">{{ icon('sword') }}<strong>战斗</strong> 你对训练假人造成了 5 点伤害。<span class="log-detail" hidden>攻击检定：d20（14） + 奥法 +7 = 21，命中 AC 12。伤害掷骰：1d6（3） + 智力调整值 +4 = 7，减去训练假人的护甲后造成 5 点伤害。</span></p>
-        <p>你低头去看地图。桥的另一头有一道细线，绕过断塔，一直通往山腹深处。</p>
-        <p class="log-note">{{ icon('book') }}<strong>地图批注</strong> 沿河的旧路已被水淹没，北岸还有一条猎人小径。</p>
-        <p>林子里突然安静了。隔着山谷，你听见了一声钟响。</p>
+        <p class="log-empty">正在读取服务端冒险记录。</p>
       </div>
       <section class="exploration-controls" id="exploration-controls" aria-label="探索操作" hidden>
         <div>
-          <h3>沿河谷探索</h3>
-          <p>搜索旧路与断塔周边，途中发现会记录在日志中。</p>
+          <h3>探索当前地点</h3>
+          <p>探索结果由服务端抽取并结算。</p>
         </div>
         <button type="button" class="exploration-start" id="start-exploration">{{ icon('explore') }}开始探索</button>
       </section>
