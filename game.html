@@ -209,6 +209,21 @@
     <button type="button" class="more-button" aria-expanded="false">{{ icon('more') }}<span>更多</span></button>
   </nav>
   <dialog id="game-dialog" aria-labelledby="game-dialog-title"><form method="dialog"><h2 id="game-dialog-title">确认操作</h2><p id="game-dialog-message"></p><div class="dialog-actions"><button type="button" class="dialog-cancel">取消</button><button type="button" class="dialog-confirm">确认</button></div></form></dialog>
+  <dialog id="drop-dialog" aria-labelledby="drop-title" aria-describedby="drop-item drop-warning">
+    <h2 id="drop-title">丢弃物品</h2>
+    <p id="drop-item"></p>
+    <div class="drop-quantity">
+      <label for="drop-count">丢弃数量</label>
+      <input id="drop-count" type="text" inputmode="numeric" autocomplete="off" aria-describedby="drop-preview">
+      <button type="button" class="action-button drop-all">全部</button>
+    </div>
+    <p id="drop-preview" role="status"></p>
+    <p id="drop-warning">丢弃后无法找回，也不会获得铜币。</p>
+    <div class="dialog-actions">
+      <button type="button" class="drop-cancel" autofocus>取消</button>
+      <button type="button" class="drop-confirm">确认丢弃</button>
+    </div>
+  </dialog>
   <div id="game-toast" role="status" aria-live="polite"></div>
 </body>
 </html>

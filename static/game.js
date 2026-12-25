@@ -47,6 +47,7 @@
     dialogMessage: document.getElementById("game-dialog-message"),
     dialogConfirm: document.querySelector(".dialog-confirm"),
     dialogCancel: document.querySelector(".dialog-cancel"),
+    dropDialog: document.getElementById("drop-dialog"),
     logout: document.getElementById("logout-button"),
     returnButton: document.querySelector(".return-to-adventure"),
   };
@@ -384,7 +385,7 @@
   }
 
   function setServerButtonsDisabled() {
-    const selector = '[data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
+    const selector = '.bag-drop, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
     document.querySelectorAll(selector).forEach((button) => {
       button.disabled = !serverReady || actionPending;
     });
@@ -463,7 +464,73 @@
     return page;
   }
 
+  function stackQuantity(text, available) {
+    if (!/^[1-9]\d{0,18}$/.test(text) || BigInt(text) > BigInt(available)) {
+      throw new RangeError(`请输入 1 到 ${available} 之间的整数。`);
+    }
+    // All inventory actions require a JSON integer, including quantities above 2^53 - 1.
+    const quantity = Number(text);
+    if (Number.isSafeInteger(quantity)) return quantity;
+    if (typeof JSON.rawJSON !== "function") {
+      throw new RangeError("浏览器无法精确提交这么大的数量，请分批操作。");
+    }
+    return JSON.rawJSON(text);
+  }
+
+  function confirmDrop(stack, group, version) {
+    if (actionPending || !serverReady || version !== state.stateVersion) return;
+    const dialog = els.dropDialog;
+    const input = dialog.querySelector("#drop-count");
+    const preview = dialog.querySelector("#drop-preview");
+    const confirm = dialog.querySelector(".drop-confirm");
+    const available = stack.quantity_text ?? String(stack.quantity);
+    const name = stack.display?.name ?? stack.item_id;
+    dialog.querySelector("#drop-item").textContent = `第 ${group} 组 · ${name} × ${available}`;
+
+    function updatePreview() {
+      const text = input.value.trim();
+      try {
+        const quantity = stackQuantity(text, available);
+        const remaining = BigInt(available) - BigInt(text);
+        preview.textContent = remaining === 0n ? "将丢弃整组物品。" : `丢弃后本组剩余 ${remaining} 件。`;
+        input.setAttribute("aria-invalid", "false");
+        confirm.disabled = false;
+        return quantity;
+      } catch (error) {
+        preview.textContent = error.message;
+        input.setAttribute("aria-invalid", "true");
+        confirm.disabled = true;
+        return null;
+      }
+    }
+
+    input.value = "1";
+    input.oninput = updatePreview;
+    dialog.querySelector(".drop-all").onclick = () => {
+      input.value = available;
+      updatePreview();
+    };
+    dialog.querySelector(".drop-cancel").onclick = () => dialog.close();
+    confirm.onclick = () => {
+      if (!dialog.open || actionPending) return;
+      const quantity = updatePreview();
+      if (quantity === null) return;
+      dialog.close();
+      if (version !== state.stateVersion || !serverReady) {
+        showToast("背包已变化，请重新确认物品和数量。");
+        return;
+      }
+      void submitGameAction("inventory.drop", { stack_id: stack.id, quantity });
+    };
+    updatePreview();
+    dialog.showModal();
+  }
+
   function renderBag() {
+    if (els.dropDialog.open) {
+      els.dropDialog.close();
+      showToast("背包已变化，请重新确认物品和数量。");
+    }
     const panel = els.panelContent;
     panel.innerHTML = `
       <div class="bag-summary">
@@ -480,6 +547,19 @@
     const more = panel.querySelector(".bag-more");
     let cursor = null;
 
+    if (!serverReady) {
+      status.textContent = "冒险状态尚未同步，请稍后刷新。";
+      refresh.addEventListener("click", async () => {
+        refresh.disabled = true;
+        try {
+          await syncServerState();
+        } catch (_) {
+          markServerUnavailable("冒险状态同步失败，请重试。");
+        }
+      });
+      return;
+    }
+
     async function loadPage() {
       refresh.disabled = more.disabled = true;
       status.textContent = "正在读取背包…";
@@ -487,15 +567,27 @@
         const page = await loadInventoryPage(cursor);
         // A later refresh or a switch to the character panel may have replaced this list.
         if (!list.isConnected || els.panel.hidden) return;
+        if (page.state_version !== state.stateVersion) {
+          throw new ApiError("STATE_VERSION_CONFLICT", "背包数据已变化。");
+        }
         state.copperTotal = page.currency.copper_total_text ?? page.currency.copper_total;
         renderSidebar();
-        const start = list.childElementCount;
-        list.insertAdjacentHTML("beforeend", page.inventory.map((stack, index) => (
-          '<li class="bag-item"><span>第 ' + (start + index + 1) + ' 组'
-          + (stack.display?.type ? ' · ' + escapeHtml(stack.display.type) : '') + '</span>'
-          + '<strong>' + escapeHtml(stack.display?.name ?? stack.item_id) + '</strong>'
-          + '<b>× ' + escapeHtml(stack.quantity_text ?? stack.quantity) + '</b></li>'
-        )).join(""));
+        page.inventory.forEach((stack) => {
+          const group = list.childElementCount + 1;
+          const name = stack.display?.name ?? stack.item_id;
+          const item = document.createElement("li");
+          item.className = "bag-item";
+          item.innerHTML = `
+            <span>第 ${group} 组${stack.display?.type ? " · " + escapeHtml(stack.display.type) : ""}</span>
+            <button type="button" class="bag-drop" aria-haspopup="dialog"
+              aria-label="丢弃第 ${group} 组的${escapeHtml(name)}">丢弃</button>
+            <strong>${escapeHtml(name)}</strong>
+            <b>× ${escapeHtml(stack.quantity_text ?? stack.quantity)}</b>`;
+          const drop = item.querySelector(".bag-drop");
+          drop.disabled = actionPending;
+          drop.addEventListener("click", () => confirmDrop(stack, group, page.state_version));
+          list.append(item);
+        });
         status.textContent = "已显示 " + list.childElementCount + " / " + page.total_stacks + " 组";
         if (!page.total_stacks) list.innerHTML = '<li class="bag-empty">背包里还没有物品。</li>';
         cursor = page.next_cursor;
@@ -503,14 +595,16 @@
         more.textContent = "加载更多";
       } catch (error) {
         if (!list.isConnected || els.panel.hidden) return;
-        if (cursor && error.code === "STATE_VERSION_CONFLICT") {
+        if (error.code === "STATE_VERSION_CONFLICT") {
+          list.replaceChildren();
+          more.hidden = true;
           showToast("角色状态已变化，正在重新读取背包。");
           try {
             await syncServerState();
+            if (list.isConnected) status.textContent = "背包数据版本不一致，请刷新。";
           } catch (_) {
             markServerUnavailable("冒险状态同步失败，切回页面时会重试。");
           }
-          if (list.isConnected && !els.panel.hidden) renderBag();
           return;
         }
         status.textContent = error.message || "背包读取失败。";
@@ -549,19 +643,13 @@
       event.preventDefault();
       if (actionPending || !form.isConnected) return;
       const text = input.value.trim();
-      if (!/^[1-9]\d{0,18}$/.test(text) || BigInt(text) > BigInt(available)) {
-        showToast(`请输入 1 到 ${available} 之间的整数。`);
+      let quantity;
+      try {
+        quantity = stackQuantity(text, available);
+      } catch (error) {
+        showToast(error.message);
         input.select();
         return;
-      }
-      // The API requires a JSON integer. Never round an entire stack to the nearest double.
-      let quantity = Number(text);
-      if (!Number.isSafeInteger(quantity)) {
-        if (typeof JSON.rawJSON !== "function") {
-          showToast("浏览器无法精确提交这么大的数量，请分批存取。");
-          return;
-        }
-        quantity = JSON.rawJSON(text);
       }
       void submitGameAction(actionName, { stack_id: stack.id, quantity }, `已${label}${name} × ${text}。`);
     });
@@ -771,9 +859,7 @@
     serverReady = true;
     renderAll();
     if (!actionPending && needsRefresh) refreshVisibleFeature();
-    if (state.activeView === "bag" && previousVersion !== null && previousVersion !== state.stateVersion) {
-      renderBag();
-    }
+    if (state.activeView === "bag" && needsRefresh) renderBag();
 
     if (previousLevel !== state.character.level && previousLevel > 0) {
       window.location.reload();
@@ -835,6 +921,7 @@
       actionPending = false;
       renderAll();
       refreshVisibleFeature();
+      setServerButtonsDisabled();
     }
   }
 
@@ -914,6 +1001,7 @@
 
   function markServerUnavailable(message) {
     serverReady = false;
+    if (state.activeView === "bag") renderBag();
     renderAll();
     refreshVisibleFeature();
     if (message) showToast(message);

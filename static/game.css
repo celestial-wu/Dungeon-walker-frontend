@@ -304,8 +304,11 @@
 .bag-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
 .bag-item strong { color: #4c493f; font-size: 14px; }
 .bag-item b { color: #4e5c4a; font-size: 14px; font-variant-numeric: tabular-nums; max-width: 10ch; }
-.bag-item span, .bag-empty { grid-column: 1 / -1; color: #706447; font-size: 13px; }
-.bag-empty { display: grid; place-items: center; min-height: 86px; border-style: dashed; text-align: center; }
+.bag-item span, .bag-empty { color: #706447; font-size: 13px; }
+.bag-item b, .bag-drop { justify-self: end; }
+.bag-drop { min-height: 30px; padding: 3px 7px; border: 1px solid #cba896; border-radius: 4px; background: #fff8ef; color: #8a3f30; font-size: 13px; }
+.bag-drop:hover:not(:disabled) { background: #f6e1d6; border-color: #a25641; }
+.bag-empty { grid-column: 1 / -1; display: grid; place-items: center; min-height: 86px; border-style: dashed; text-align: center; }
 .bag-more:not([hidden]) { display: block; margin: 14px auto 0; }
 .panel-toolbar { display: flex; align-items: center; gap: 18px; margin-bottom: 12px; color: #746b58; font-size: 13px; }
 .panel-toolbar strong { color: #4e5c4a; }
@@ -362,7 +365,14 @@ dialog h2 { margin: 0 0 10px; color: #704638; font: 600 20px var(--serif); }
 dialog p { margin: 0; color: #716b5d; font-size: 14px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .dialog-actions button { min-height: 34px; padding: 5px 12px; border: 1px solid #a89870; border-radius: 4px; background: #fbf8ef; color: #4e5c4a; font: inherit; cursor: pointer; }
-.dialog-actions .dialog-confirm { border-color: #754034; color: #fffaf0; background: #754034; }
+.dialog-actions .dialog-confirm, .dialog-actions .drop-confirm { border-color: #754034; color: #fffaf0; background: #754034; }
+#drop-dialog { padding: 20px; overflow-wrap: anywhere; }
+#drop-item { color: var(--ink); font-weight: 600; }
+.drop-quantity { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; font-size: 14px; }
+.drop-quantity input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #b8ab87; border-radius: 4px; background: #fffdf6; color: var(--ink); }
+.drop-quantity input[aria-invalid="true"] { border-color: var(--red); }
+#drop-warning, .drop-quantity:has([aria-invalid="true"]) + #drop-preview { color: var(--red); }
+#drop-warning { margin-top: 12px; }
 
 .exploration-controls {
   display: flex;
