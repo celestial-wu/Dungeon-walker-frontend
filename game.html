@@ -145,7 +145,7 @@
   </header>
   <button type="button" class="mobile-character" aria-controls="character-panel" aria-expanded="false">
     <strong>{{ character.name }}</strong> Lv. {{ character.level }}
-    {{ icon('heart') }} {{ hp_text }} {{ icon('chevron') }}
+    {{ icon('heart') }} <span id="mobile-hp">{{ hp_text }}</span> {{ icon('chevron') }}
   </button>
 
   <main class="adventure-panel">
@@ -208,7 +208,7 @@
     {% endfor %}
     <button type="button" class="more-button" aria-expanded="false">{{ icon('more') }}<span>更多</span></button>
   </nav>
-  <dialog id="game-dialog" aria-labelledby="game-dialog-title"><form method="dialog"><h2 id="game-dialog-title">确认操作</h2><p id="game-dialog-message"></p><div class="dialog-actions"><button type="button" class="dialog-cancel">取消</button><button type="button" class="dialog-confirm">确认</button></div></form></dialog>
+  <dialog id="game-dialog" aria-labelledby="game-dialog-title" aria-describedby="game-dialog-message"><form method="dialog"><h2 id="game-dialog-title">确认操作</h2><p id="game-dialog-message"></p><div class="dialog-actions"><button type="button" class="dialog-cancel">取消</button><button type="button" class="dialog-confirm">确认</button></div></form></dialog>
   <dialog id="drop-dialog" aria-labelledby="drop-title" aria-describedby="drop-item drop-warning">
     <h2 id="drop-title">丢弃物品</h2>
     <p id="drop-item"></p>

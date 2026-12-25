@@ -244,6 +244,9 @@
     if (detail.action === "rest.start") {
       return `恢复 ${detail.hp_restored} 点生命 · 伤势 ${detail.injuries_after} · ${detail.time_of_day === "day" ? "白昼" : "入夜"}`;
     }
+    if (detail.action === "inventory.use") {
+      return `生命值 ${detail.hp_before} → ${detail.hp_after} · 本组剩余 ${detail.quantity_remaining_text ?? detail.quantity_remaining} 件`;
+    }
     if (detail.action === "travel.move") {
       return `旅行 ${detail.travel_minutes} 分钟 · ${detail.time_of_day === "day" ? "白昼" : "入夜"}`;
     }
@@ -295,7 +298,7 @@
       hp.value = state.character.hpCurrent;
       hp.max = state.character.hpMaximum;
     }
-    document.querySelectorAll(".health strong").forEach((item) => {
+    document.querySelectorAll(".health strong, #mobile-hp").forEach((item) => {
       item.textContent = state.character.hpCurrent + " / " + state.character.hpMaximum;
     });
     const threshold = experienceLimit(state.character.level);
@@ -386,9 +389,10 @@
   }
 
   function setServerButtonsDisabled() {
-    const selector = '.bag-drop, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
+    const selector = '.bag-drop, .bag-use, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
     document.querySelectorAll(selector).forEach((button) => {
-      button.disabled = !serverReady || actionPending;
+      button.disabled = !serverReady || actionPending
+        || (button.classList.contains("bag-use") && state.character.hpCurrent >= state.character.hpMaximum);
     });
     if (actionPending) {
       els.featureContent.querySelectorAll(".bank-view button, .bank-view input").forEach((control) => {
@@ -544,9 +548,38 @@
     dialog.showModal();
   }
 
+  function addItemUseButton(item, stack, group, version) {
+    const heal = stack.use?.heal_hp;
+    if (!Number.isSafeInteger(heal) || heal <= 0) return;
+    const { hpCurrent, hpMaximum } = state.character;
+    const restored = Math.min(heal, hpMaximum - hpCurrent);
+    const name = stack.display?.name ?? stack.item_id;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action-button bag-use";
+    button.disabled = actionPending || restored <= 0;
+    button.textContent = restored > 0 ? `使用 · 恢复 ${restored} 点生命` : "生命值已满";
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-label", `${button.textContent}，第 ${group} 组的${name}`);
+    button.addEventListener("click", () => {
+      if (!serverReady || actionPending || version !== state.stateVersion || restored <= 0) return;
+      const remaining = BigInt(stack.quantity_text ?? stack.quantity) - 1n;
+      confirmAction(
+        { action: "inventory.use", payload: { stack_id: stack.id, quantity: 1 }, version },
+        `使用${name}？`,
+        `将消耗第 ${group} 组的 1 件${name}，本组剩余 ${remaining} 件。生命值预计从 ${hpCurrent} 恢复至 ${hpCurrent + restored} / ${hpMaximum}。`,
+      );
+    });
+    item.append(button);
+  }
+
   function renderBag() {
-    if (els.dropDialog.open) {
-      els.dropDialog.close();
+    if (els.dropDialog.open || pendingConfirm?.action === "inventory.use") {
+      if (els.dropDialog.open) els.dropDialog.close();
+      if (pendingConfirm?.action === "inventory.use") {
+        pendingConfirm = null;
+        els.dialog.close();
+      }
       showToast("背包已变化，请重新确认物品和数量。");
     }
     const panel = els.panelContent;
@@ -682,6 +715,7 @@
           const drop = item.querySelector(".bag-drop");
           drop.disabled = actionPending;
           drop.addEventListener("click", () => confirmDrop(stack, group, page.state_version));
+          addItemUseButton(item, stack, group, page.state_version);
           list.append(item);
         });
         status.textContent = "已显示 " + list.childElementCount + " / " + page.total_stacks + " 组";
@@ -1049,13 +1083,24 @@
   function confirmTravel(destinationId) {
     const destination = locations[destinationId];
     if (!destination) return;
-    pendingConfirm = { destinationId };
-    els.dialogTitle.textContent = "确认旅行";
-    els.dialogMessage.textContent = "确认前往" + destination.name + "吗？服务端将校验路线和等级，并更新地点与时段。";
+    confirmAction(
+      { action: "travel.move", payload: { destination_id: destinationId } },
+      "确认旅行",
+      "确认前往" + destination.name + "吗？服务端将校验路线和等级，并更新地点与时段。",
+    );
+  }
+
+  function confirmAction(task, title, message) {
+    pendingConfirm = task;
+    els.dialogTitle.textContent = title;
+    els.dialogMessage.textContent = message;
+    els.dialogConfirm.textContent = task.action === "inventory.use" ? "确认使用" : "确认";
     if (els.dialog && typeof els.dialog.showModal === "function") {
       els.dialog.showModal();
-    } else if (window.confirm(els.dialogMessage.textContent)) {
+    } else if (window.confirm(message)) {
       void executeConfirm();
+    } else {
+      pendingConfirm = null;
     }
   }
 
@@ -1063,8 +1108,12 @@
     if (!pendingConfirm) return;
     const task = pendingConfirm;
     pendingConfirm = null;
-    const result = await submitGameAction("travel.move", { destination_id: task.destinationId });
-    if (result) showView("home");
+    if (task.action === "inventory.use" && (task.version !== state.stateVersion || !serverReady)) {
+      showToast("背包已变化，请重新确认物品和数量。");
+      return;
+    }
+    const result = await submitGameAction(task.action, task.payload);
+    if (result && task.action === "travel.move") showView("home");
   }
 
   function setMenu(open) {
@@ -1120,6 +1169,7 @@
   els.characterToggle?.addEventListener("click", () => setCharacterOpen(els.characterToggle.getAttribute("aria-expanded") !== "true"));
   els.dialogConfirm?.addEventListener("click", () => { els.dialog.close(); void executeConfirm(); });
   els.dialogCancel?.addEventListener("click", () => { pendingConfirm = null; els.dialog.close(); });
+  els.dialog?.addEventListener("cancel", () => { pendingConfirm = null; });
   els.logout?.addEventListener("click", async () => {
     els.logout.disabled = true;
     try {

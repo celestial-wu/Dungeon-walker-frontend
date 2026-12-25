@@ -313,6 +313,8 @@
 .bag-item b, .bag-drop { justify-self: end; }
 .bag-drop { min-height: 30px; padding: 3px 7px; border: 1px solid #cba896; border-radius: 4px; background: #fff8ef; color: #8a3f30; font-size: 13px; }
 .bag-drop:hover:not(:disabled) { background: #f6e1d6; border-color: #a25641; }
+.bag-item .bag-use { grid-column: 1 / -1; margin-top: 4px; color: #28543c; border-color: #9eaf89; background: #eef4e8; }
+.bag-item .bag-use:hover:not(:disabled) { border-color: #577c45; background: #dfebd9; }
 .bag-empty { grid-column: 1 / -1; display: grid; place-items: center; min-height: 86px; border-style: dashed; text-align: center; }
 .bag-more:not([hidden]) { display: block; margin: 14px auto 0; }
 .panel-toolbar { display: flex; align-items: center; gap: 18px; margin-bottom: 12px; color: #746b58; font-size: 13px; }
@@ -366,6 +368,7 @@
 dialog { width: min(420px, calc(100vw - 32px)); border: 1px solid #bda979; border-radius: 5px; padding: 0; color: #4f4b41; background: #fbf8ef; box-shadow: 0 14px 40px #3e332c44; }
 dialog::backdrop { background: #2f2a2444; }
 dialog form { padding: 20px; }
+#game-dialog { overflow-wrap: anywhere; }
 dialog h2 { margin: 0 0 10px; color: #704638; font: 600 20px var(--serif); }
 dialog p { margin: 0; color: #716b5d; font-size: 14px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
