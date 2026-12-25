@@ -298,7 +298,12 @@
 .feature-panel-content .stat-table { max-width: 720px; }
 .bag-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; color: #685e4c; font-size: 13px; }
 .bag-summary strong { color: #785c25; font-variant-numeric: tabular-nums; }
-.bag-summary button { margin-left: auto; }
+.bag-actions, .bag-sort { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.bag-actions { margin-left: auto; }
+.bag-sort { min-width: 0; margin: 0; padding: 0; border: 0; }
+.bag-sort select { min-height: 31px; padding: 4px 6px; border: 1px solid #b8ab87; border-radius: 4px; background: #fbf8ef; color: #4e5c4a; font: inherit; }
+.bag-sort select:disabled { opacity: .6; }
+.bag-list[inert] { opacity: .72; }
 .bag-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
 .bag-item, .bag-empty { min-height: 74px; padding: 12px 14px; border: 1px solid #d8c795; border-radius: 7px; background: #f3eedf; }
 .bag-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }

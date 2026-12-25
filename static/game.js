@@ -66,6 +66,7 @@
   let syncPromise = null;
   let pendingConfirm = null;
   let panelReturnView = "home";
+  let bagSortMode = "category";
   let toastTimer = null;
 
   function readJson(id) {
@@ -385,7 +386,7 @@
   }
 
   function setServerButtonsDisabled() {
-    const selector = '.bag-drop, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
+    const selector = '.bag-drop, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
     document.querySelectorAll(selector).forEach((button) => {
       button.disabled = !serverReady || actionPending;
     });
@@ -453,15 +454,32 @@
     setServerButtonsDisabled();
   }
 
-  async function loadInventoryPage(cursor) {
-    const query = new URLSearchParams({ limit: "20" });
+  async function loadInventoryPage(cursor, limit = 20) {
+    const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set("after", cursor);
     const page = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/inventory?${query}`);
     if (!Array.isArray(page.inventory) || !Number.isInteger(page.currency?.copper_total)
-        || (page.has_more && !page.next_cursor)) {
+        || !Number.isSafeInteger(page.total_stacks) || page.total_stacks < page.inventory.length
+        || typeof page.has_more !== "boolean"
+        || (page.has_more && (!page.next_cursor || !page.inventory.length || page.next_cursor === cursor))) {
       throw new ApiError("INVALID_RESPONSE", "无法读取背包数据。");
     }
     return page;
+  }
+
+  function sortedStackIds(stacks, mode) {
+    const names = new Intl.Collator("zh-CN", { numeric: true });
+    return [...stacks].sort((a, b) => {
+      if (mode === "quantity") {
+        const left = BigInt(a.quantity_text ?? a.quantity);
+        const right = BigInt(b.quantity_text ?? b.quantity);
+        return left === right ? 0 : left > right ? -1 : 1;
+      }
+      // Unlisted items follow catalog entries. Equal keys retain their existing slot order.
+      if (Boolean(a.display) !== Boolean(b.display)) return a.display ? -1 : 1;
+      return names.compare(a.display?.type ?? "", b.display?.type ?? "")
+        || names.compare(a.display?.name ?? a.item_id, b.display?.name ?? b.item_id);
+    }).map((stack) => stack.id);
   }
 
   function stackQuantity(text, available) {
@@ -536,15 +554,32 @@
       <div class="bag-summary">
         <strong></strong>
         <span role="status"></span>
-        <button class="action-button" type="button">刷新</button>
+        <div class="bag-actions">
+          <fieldset class="bag-sort" disabled>
+            <select aria-label="背包整理方式">
+              <option value="category">按类别和名称</option>
+              <option value="quantity">按数量从多到少</option>
+            </select>
+            <button class="action-button" type="button">整理背包</button>
+          </fieldset>
+          <button class="action-button bag-refresh" type="button">刷新</button>
+        </div>
       </div>
       <ul class="bag-list" aria-label="背包物品"></ul>
       <button type="button" class="action-button bag-more" hidden>加载更多</button>`;
     panel.scrollTop = 0;
     const status = panel.querySelector('[role="status"]');
-    const refresh = panel.querySelector(".bag-summary button");
+    const refresh = panel.querySelector(".bag-refresh");
+    const sortControls = panel.querySelector(".bag-sort");
+    const order = sortControls.querySelector("select");
+    const sort = sortControls.querySelector("button");
+    order.value = bagSortMode;
+    order.addEventListener("change", () => { bagSortMode = order.value; });
+    sort.disabled = actionPending;
     const list = panel.querySelector(".bag-list");
     const more = panel.querySelector(".bag-more");
+    const stacks = [];
+    let total = 0;
     let cursor = null;
 
     if (!serverReady) {
@@ -560,16 +595,77 @@
       return;
     }
 
+    function setBusy(busy) {
+      refresh.disabled = more.disabled = busy;
+      sortControls.disabled = busy || total < 2;
+    }
+
+    async function reloadStaleBag() {
+      stacks.length = total = 0;
+      list.replaceChildren();
+      more.hidden = true;
+      showToast("角色状态已变化，正在重新读取背包。");
+      try {
+        await syncServerState();
+        if (list.isConnected) status.textContent = "背包数据版本不一致，请刷新。";
+      } catch (_) {
+        markServerUnavailable("冒险状态同步失败，切回页面时会重试。");
+      }
+    }
+
+    async function sortBag() {
+      if (actionPending || sortControls.disabled || !serverReady) return;
+      const version = state.stateVersion;
+      const all = stacks.slice();
+      let next = cursor;
+      setBusy(true);
+      list.inert = true;
+      try {
+        // Read unseen pages without changing the displayed list or its next-page cursor.
+        while (next) {
+          status.textContent = `正在读取全部物品（${all.length} / ${total} 组）…`;
+          const page = await loadInventoryPage(next, 100);
+          if (!list.isConnected || els.panel.hidden) return;
+          if (page.state_version !== version || page.total_stacks !== total) {
+            throw new ApiError("STATE_VERSION_CONFLICT", "背包数据已变化。");
+          }
+          all.push(...page.inventory);
+          if (all.length > total) throw new ApiError("INVALID_RESPONSE", "背包数量异常，请刷新。");
+          next = page.has_more ? page.next_cursor : null;
+        }
+        const ids = sortedStackIds(all, order.value);
+        if (ids.length !== total || ids.some((id) => typeof id !== "string" || !id) || new Set(ids).size !== total) {
+          throw new ApiError("INVALID_RESPONSE", "背包数据不完整，请刷新。");
+        }
+        if (ids.every((id, index) => id === all[index].id)) {
+          showToast("背包已按所选方式排列。");
+          return;
+        }
+        status.textContent = "正在保存背包顺序…";
+        await submitGameAction("inventory.sort", { stack_ids: ids }, "背包已整理。");
+      } catch (error) {
+        if (!list.isConnected || els.panel.hidden) return;
+        if (error.code === "STATE_VERSION_CONFLICT") await reloadStaleBag();
+        else showToast("整理未提交，" + (error.code === "NETWORK_ERROR" ? "网络连接失败，请重试。" : error.message));
+      } finally {
+        list.inert = false;
+        setBusy(false);
+        if (total) status.textContent = `已显示 ${stacks.length} / ${total} 组`;
+      }
+    }
+
     async function loadPage() {
-      refresh.disabled = more.disabled = true;
+      setBusy(true);
       status.textContent = "正在读取背包…";
       try {
         const page = await loadInventoryPage(cursor);
         // A later refresh or a switch to the character panel may have replaced this list.
         if (!list.isConnected || els.panel.hidden) return;
-        if (page.state_version !== state.stateVersion) {
+        if (page.state_version !== state.stateVersion || (cursor && page.total_stacks !== total)) {
           throw new ApiError("STATE_VERSION_CONFLICT", "背包数据已变化。");
         }
+        stacks.push(...page.inventory);
+        total = page.total_stacks;
         state.copperTotal = page.currency.copper_total_text ?? page.currency.copper_total;
         renderSidebar();
         page.inventory.forEach((stack) => {
@@ -590,32 +686,25 @@
         });
         status.textContent = "已显示 " + list.childElementCount + " / " + page.total_stacks + " 组";
         if (!page.total_stacks) list.innerHTML = '<li class="bag-empty">背包里还没有物品。</li>';
-        cursor = page.next_cursor;
+        cursor = page.has_more ? page.next_cursor : null;
         more.hidden = !page.has_more;
         more.textContent = "加载更多";
       } catch (error) {
         if (!list.isConnected || els.panel.hidden) return;
         if (error.code === "STATE_VERSION_CONFLICT") {
-          list.replaceChildren();
-          more.hidden = true;
-          showToast("角色状态已变化，正在重新读取背包。");
-          try {
-            await syncServerState();
-            if (list.isConnected) status.textContent = "背包数据版本不一致，请刷新。";
-          } catch (_) {
-            markServerUnavailable("冒险状态同步失败，切回页面时会重试。");
-          }
+          await reloadStaleBag();
           return;
         }
         status.textContent = error.message || "背包读取失败。";
         more.hidden = false;
         more.textContent = "重试";
       } finally {
-        refresh.disabled = more.disabled = false;
+        setBusy(false);
       }
     }
 
     refresh.addEventListener("click", renderBag);
+    sort.addEventListener("click", sortBag);
     more.addEventListener("click", loadPage);
     void loadPage();
   }
@@ -907,7 +996,11 @@
       }
       return result;
     } catch (error) {
-      showToast(error.message || "操作未完成。");
+      if (actionName === "inventory.sort" && error.status === 413) {
+        showToast("背包物品组数过多，超出单次整理请求的大小限制。原顺序已保留。");
+      } else {
+        showToast(error.message || "操作未完成。");
+      }
       if (error.code === "STATE_VERSION_CONFLICT" || error.code === "NETWORK_ERROR" || error.status >= 500) {
         try {
           await syncAfterAction();
