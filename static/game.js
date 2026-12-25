@@ -51,6 +51,7 @@
     returnButton: document.querySelector(".return-to-adventure"),
   };
   const copy = {
+    bank: "选择要存取的数量。点击“全部”可填入这一组的全部数量。",
     tactics: "选择冒险中的战术倾向。战斗结算接入后会使用这项设置。",
     rest: "在允许休息的地点恢复生命与伤势。",
     travel: "选择目的地。旅行条件和结算由服务端校验。",
@@ -387,6 +388,11 @@
     document.querySelectorAll(selector).forEach((button) => {
       button.disabled = !serverReady || actionPending;
     });
+    if (actionPending) {
+      els.featureContent.querySelectorAll(".bank-view button, .bank-view input").forEach((control) => {
+        control.disabled = true;
+      });
+    }
   }
 
   function renderRest(container) {
@@ -441,9 +447,20 @@
     els.featureTitle.textContent = button ? button.textContent.trim() : feature;
     els.featureDescription.textContent = copy[feature] || "该模块将在后续阶段接入服务端。";
     els.featureContent.replaceChildren();
-    const renderers = { rest: renderRest, tactics: renderTactics, travel: renderTravel };
+    const renderers = { bank: renderBank, rest: renderRest, tactics: renderTactics, travel: renderTravel };
     (renderers[feature] || renderPendingFeature)(els.featureContent);
     setServerButtonsDisabled();
+  }
+
+  async function loadInventoryPage(cursor) {
+    const query = new URLSearchParams({ limit: "20" });
+    if (cursor) query.set("after", cursor);
+    const page = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/inventory?${query}`);
+    if (!Array.isArray(page.inventory) || !Number.isInteger(page.currency?.copper_total)
+        || (page.has_more && !page.next_cursor)) {
+      throw new ApiError("INVALID_RESPONSE", "无法读取背包数据。");
+    }
+    return page;
   }
 
   function renderBag() {
@@ -466,15 +483,10 @@
     async function loadPage() {
       refresh.disabled = more.disabled = true;
       status.textContent = "正在读取背包…";
-      const query = new URLSearchParams({ limit: "20" });
-      if (cursor) query.set("after", cursor);
       try {
-        const page = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/inventory?${query}`);
+        const page = await loadInventoryPage(cursor);
         // A later refresh or a switch to the character panel may have replaced this list.
         if (!list.isConnected || els.panel.hidden) return;
-        if (!Array.isArray(page.inventory) || !Number.isInteger(page.currency?.copper_total)) {
-          throw new ApiError("INVALID_RESPONSE", "无法读取背包数据。");
-        }
         state.copperTotal = page.currency.copper_total_text ?? page.currency.copper_total;
         renderSidebar();
         const start = list.childElementCount;
@@ -514,6 +526,151 @@
     void loadPage();
   }
 
+  function bankItemRow(stack, actionName) {
+    const label = actionName === "bank.deposit" ? "存入" : "取出";
+    const name = stack.display?.name ?? stack.item_id;
+    const available = stack.quantity_text ?? String(stack.quantity);
+    const form = document.createElement("form");
+    form.className = "item-row";
+    form.innerHTML = `
+      <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(stack.display?.type || "")}</span></div>
+      <b>× ${escapeHtml(available)}</b>
+      <div class="row-actions">
+        <label>数量 <input type="text" inputmode="numeric" autocomplete="off" value="1"
+          aria-label="${escapeHtml(name)}的${label}数量"></label>
+        <button type="button" class="action-button">全部</button>
+        <button type="submit" class="action-button">${label}</button>
+      </div>`;
+    const input = form.querySelector("input");
+    form.querySelector('[type="button"]').addEventListener("click", () => {
+      input.value = available;
+    });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (actionPending || !form.isConnected) return;
+      const text = input.value.trim();
+      if (!/^[1-9]\d{0,18}$/.test(text) || BigInt(text) > BigInt(available)) {
+        showToast(`请输入 1 到 ${available} 之间的整数。`);
+        input.select();
+        return;
+      }
+      // The API requires a JSON integer. Never round an entire stack to the nearest double.
+      let quantity = Number(text);
+      if (!Number.isSafeInteger(quantity)) {
+        if (typeof JSON.rawJSON !== "function") {
+          showToast("浏览器无法精确提交这么大的数量，请分批存取。");
+          return;
+        }
+        quantity = JSON.rawJSON(text);
+      }
+      void submitGameAction(actionName, { stack_id: stack.id, quantity }, `已${label}${name} × ${text}。`);
+    });
+    return form;
+  }
+
+  function renderBank(container) {
+    const view = document.createElement("div");
+    view.className = "bank-view";
+    view.innerHTML = `
+      <div class="bank-toolbar">
+        <span role="status"></span>
+        <button type="button" class="action-button">刷新</button>
+      </div>
+      <div class="bank-columns" hidden>
+        <section class="feature-section">
+          <h3>背包物品 <small></small></h3>
+          <div class="item-list"></div>
+          <button type="button" class="action-button bag-more" hidden>加载更多</button>
+        </section>
+        <section class="feature-section">
+          <h3>银行物品 <small></small></h3>
+          <div class="item-list"></div>
+        </section>
+      </div>`;
+    container.append(view);
+    const status = view.querySelector('[role="status"]');
+    const refresh = view.querySelector(".bank-toolbar button");
+    const columns = view.querySelector(".bank-columns");
+    const [bagList, bankList] = columns.querySelectorAll(".item-list");
+    const [bagCount, bankCount] = columns.querySelectorAll("small");
+    const more = columns.querySelector(".bag-more");
+    const version = state.stateVersion;
+    let cursor = null;
+
+    function isCurrent() {
+      return view.isConnected && !els.placeholder.hidden && !actionPending && state.stateVersion === version;
+    }
+
+    async function refreshBank(versionConflict = false) {
+      refresh.disabled = true;
+      columns.hidden = true;
+      status.textContent = versionConflict ? "角色状态已变化，正在重新同步…" : "正在同步冒险状态…";
+      try {
+        await syncServerState();
+        // A changed state already replaced this view during synchronization.
+        if (!isCurrent()) return;
+        if (versionConflict) {
+          status.textContent = "物品数据版本不一致，请刷新。";
+          refresh.disabled = false;
+        } else {
+          renderFeature("bank");
+        }
+      } catch (_) {
+        if (isCurrent()) markServerUnavailable("冒险状态同步失败，请重试。");
+      }
+    }
+
+    async function loadPage() {
+      refresh.disabled = more.disabled = true;
+      status.textContent = cursor ? "正在读取更多背包物品…" : "正在读取银行和背包…";
+      try {
+        if (!cursor) {
+          const vault = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/bank`);
+          if (!isCurrent()) return;
+          if (!Array.isArray(vault.bank) || vault.state_version == null) {
+            throw new ApiError("INVALID_RESPONSE", "无法读取银行数据。");
+          }
+          if (vault.state_version !== version) throw new ApiError("STATE_VERSION_CONFLICT", "银行数据已变化。");
+          bankCount.textContent = `${vault.total_stacks} 组`;
+          vault.bank.forEach((stack) => bankList.append(bankItemRow(stack, "bank.withdraw")));
+          if (!vault.bank.length) bankList.innerHTML = '<p class="bag-empty">银行里还没有物品。</p>';
+        }
+        const page = await loadInventoryPage(cursor);
+        if (!isCurrent()) return;
+        if (page.state_version !== version) throw new ApiError("STATE_VERSION_CONFLICT", "背包数据已变化。");
+        page.inventory.forEach((stack) => bagList.append(bankItemRow(stack, "bank.deposit")));
+        bagCount.textContent = `${bagList.childElementCount} / ${page.total_stacks} 组`;
+        if (!page.total_stacks) bagList.innerHTML = '<p class="bag-empty">背包里还没有物品。</p>';
+        cursor = page.next_cursor;
+        more.hidden = !page.has_more;
+        more.textContent = "加载更多";
+        columns.hidden = false;
+        const remaining = page.total_stacks - bagList.childElementCount;
+        status.textContent = currentLocation().name
+          + (page.has_more ? ` · 背包还有 ${remaining} 组物品，可在列表下方加载更多。` : "");
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (error.code === "STATE_VERSION_CONFLICT") {
+          await refreshBank(true);
+          return;
+        }
+        status.textContent = error.code === "NETWORK_ERROR" ? "网络连接失败，请重试。" : error.message;
+        if (cursor) more.textContent = "重试";
+      } finally {
+        if (isCurrent()) refresh.disabled = more.disabled = false;
+      }
+    }
+
+    refresh.addEventListener("click", () => { void refreshBank(); });
+    more.addEventListener("click", loadPage);
+    if (actionPending || !serverReady) {
+      refresh.disabled = actionPending;
+      status.textContent = actionPending ? "操作正在提交…" : "冒险状态尚未同步，请稍后刷新。";
+      return;
+    }
+    void loadPage();
+  }
+
   function closePanel() {
     els.panel.hidden = true;
     els.adventurePanel.classList.remove("with-feature-panel");
@@ -548,7 +705,8 @@
     els.adventureView.hidden = !isLog;
     els.placeholder.hidden = isLog;
     els.controls.hidden = feature !== "explore";
-    if (!isLog) renderFeature(feature);
+    if (isLog) els.featureContent.replaceChildren();
+    else renderFeature(feature);
     updateNavigation();
     save();
   }
@@ -609,9 +767,10 @@
       });
     }
     state.nextLogCursor = response.next_log_cursor ?? state.nextLogCursor;
+    const needsRefresh = !serverReady || previousVersion !== state.stateVersion;
     serverReady = true;
     renderAll();
-    refreshVisibleFeature();
+    if (!actionPending && needsRefresh) refreshVisibleFeature();
     if (state.activeView === "bag" && previousVersion !== null && previousVersion !== state.stateVersion) {
       renderBag();
     }
@@ -626,7 +785,13 @@
     return "game-" + Date.now() + "-" + Math.random().toString(16).slice(2);
   }
 
-  async function submitGameAction(actionName, payload) {
+  async function syncAfterAction() {
+    // A focus-triggered read may have started before the action was committed.
+    if (syncPromise) await syncPromise.catch(() => {});
+    await syncServerState();
+  }
+
+  async function submitGameAction(actionName, payload, successMessage) {
     if (!serverReady || actionPending) {
       showToast(serverReady ? "操作正在提交，请稍候。" : "冒险状态尚未同步，请稍后重试。");
       return null;
@@ -646,21 +811,21 @@
       });
       let stateSynced = false;
       try {
-        await syncServerState();
+        await syncAfterAction();
         stateSynced = true;
       } catch (_) {
         markServerUnavailable("操作已提交，但状态同步失败。切回页面时会再次尝试同步。");
       }
       if (stateSynced) {
-        if (result.result?.message) showToast(result.result.message);
-        else showToast("操作已完成，状态已同步。");
+        showToast(result.result?.message || successMessage || "操作已完成，状态已同步。");
       }
       return result;
     } catch (error) {
       showToast(error.message || "操作未完成。");
       if (error.code === "STATE_VERSION_CONFLICT" || error.code === "NETWORK_ERROR" || error.status >= 500) {
         try {
-          await syncServerState();
+          await syncAfterAction();
+          if (error.code === "STATE_VERSION_CONFLICT") showToast("角色状态已变化，已重新同步。请核对后再操作。");
         } catch (_) {
           markServerUnavailable("无法重新读取服务端状态。切回页面时会再次尝试同步。");
         }
@@ -742,9 +907,9 @@
   }
 
   function refreshVisibleFeature() {
-    if (!els.placeholder.hidden && state.activeView !== "bag" && state.activeView !== "character") {
-      renderFeature(state.activeView);
-    }
+    if (els.placeholder.hidden) return;
+    // The bag and character panels leave the underlying feature visible.
+    renderFeature(els.panel.hidden ? state.activeView : panelReturnView);
   }
 
   function markServerUnavailable(message) {
@@ -801,7 +966,6 @@
     try {
       await syncServerState({ replaceLogs: true });
       if (state.activeView === "character") openPanel(state.activeView);
-      else if (state.activeView !== "bag") showView(state.activeView);
       els.detail.setAttribute("aria-expanded", String(state.mechanismDetailsVisible));
       els.detail.textContent = "机制明细：" + (state.mechanismDetailsVisible ? "显示" : "隐藏");
     } catch (error) {

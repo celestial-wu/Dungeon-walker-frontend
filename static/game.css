@@ -329,8 +329,25 @@
 .choice-button { display: grid; gap: 4px; min-height: 76px; text-align: left; }
 .choice-button span { color: #81765f; font-size: 12px; }
 .choice-button.selected { border-color: #537853; background: #e8f0e5; box-shadow: inset 3px 0 #537853; }
-.bank-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 12px 0; }
-.bank-columns h4 { margin: 0 0 7px; color: #71613d; font-size: 14px; }
+.bank-view { max-width: 960px; margin-bottom: 20px; }
+.bank-toolbar, .bank-columns h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bank-toolbar { padding: 8px 12px; color: #685e4c; font-size: 14px; background: var(--trim); }
+.bank-toolbar button { flex: none; }
+.bank-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 18px; margin-top: 16px; }
+.bank-columns .feature-section { min-width: 0; margin: 0; }
+.bank-columns small { color: #71613d; font: 400 13px/1.5 system-ui, sans-serif; }
+.bank-columns .item-row { overflow-wrap: anywhere; gap: 8px; }
+.bank-columns .item-row > b { font-size: 14px; }
+.bank-columns .row-actions { align-items: center; }
+.bank-columns label { display: flex; align-items: center; gap: 8px; color: #665c49; font-size: 13px; }
+.bank-columns input { width: 9ch; min-height: 32px; padding: 4px 6px; border: 1px solid #b8ab87; border-radius: 4px; background: #fffdf6; color: var(--ink); text-align: right; }
+.bank-columns [type="submit"] { margin-left: auto; min-width: 64px; background: var(--green); color: #fff; border-color: var(--green); }
+.bank-columns [type="submit"]:hover { background: var(--green-dark); }
 .muted { color: #918675 !important; }
 .bullet-note { padding-left: 12px; border-left: 3px solid #8774aa; }
 .mail-row { align-items: start; border-left-color: #43748a; }
@@ -493,7 +510,7 @@ dialog p { margin: 0; color: #716b5d; font-size: 14px; }
   .character-panel { display: none; grid-row: 3; border: 0; }
   .game-body:has(.mobile-character[aria-expanded="true"]) .character-panel { display: block; }
   .mobile-character[aria-expanded="true"] + .adventure-panel { display: none; }
-  .adventure-panel { grid-row: 3; }
+  .adventure-panel { grid-column: 1; grid-row: 3; }
   .adventure-panel.with-feature-panel { grid-template-rows: minmax(150px, .6fr) minmax(170px, .8fr); }
   .exploration-status { grid-column: 1; grid-row: 4; grid-template-columns: minmax(105px, 1fr) minmax(70px, 1.5fr) 38px; gap: 9px; min-height: 54px; padding-inline: 14px; }
   .scene-heading { margin: 16px 0 12px; }
