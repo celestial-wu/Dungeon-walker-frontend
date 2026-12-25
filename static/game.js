@@ -97,6 +97,7 @@
       mechanismDetailsVisible: preferences.mechanismDetailsVisible,
       unreadLog: false,
       stateVersion: null,
+      copperTotal: null,
       nextLogCursor: 0,
       currentLocationId: "camp",
       currentLocationName: "冒险者营地",
@@ -313,8 +314,10 @@
         xpNote.textContent = "还需 " + Math.max(0, nextThreshold - state.character.experience) + " XP 升至 Lv. " + (state.character.level + 1);
       }
     }
-    const currency = document.getElementById("sidebar-currency");
-    if (currency) currency.textContent = "资产系统待接入";
+    const coins = state.copperTotal === null ? "—" : state.copperTotal + " 铜币";
+    document.querySelectorAll("#sidebar-currency").forEach((label) => { label.textContent = coins; });
+    const balance = els.panelContent.querySelector(".bag-summary strong");
+    if (balance) balance.textContent = "随身钱币 " + coins;
     const place = document.getElementById("sidebar-location");
     if (place) place.textContent = currentLocation().name;
   }
@@ -444,10 +447,71 @@
   }
 
   function renderBag() {
-    els.panelContent.replaceChildren(section(
-      "背包与钱币",
-      "<p>背包和经济数据将在资产系统阶段接入服务端。这里不会读取旧的本地演示存档。</p>",
-    ));
+    const panel = els.panelContent;
+    panel.innerHTML = `
+      <div class="bag-summary">
+        <strong></strong>
+        <span role="status"></span>
+        <button class="action-button" type="button">刷新</button>
+      </div>
+      <ul class="bag-list" aria-label="背包物品"></ul>
+      <button type="button" class="action-button bag-more" hidden>加载更多</button>`;
+    panel.scrollTop = 0;
+    const status = panel.querySelector('[role="status"]');
+    const refresh = panel.querySelector(".bag-summary button");
+    const list = panel.querySelector(".bag-list");
+    const more = panel.querySelector(".bag-more");
+    let cursor = null;
+
+    async function loadPage() {
+      refresh.disabled = more.disabled = true;
+      status.textContent = "正在读取背包…";
+      const query = new URLSearchParams({ limit: "20" });
+      if (cursor) query.set("after", cursor);
+      try {
+        const page = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/inventory?${query}`);
+        // A later refresh or a switch to the character panel may have replaced this list.
+        if (!list.isConnected || els.panel.hidden) return;
+        if (!Array.isArray(page.inventory) || !Number.isInteger(page.currency?.copper_total)) {
+          throw new ApiError("INVALID_RESPONSE", "无法读取背包数据。");
+        }
+        state.copperTotal = page.currency.copper_total_text ?? page.currency.copper_total;
+        renderSidebar();
+        const start = list.childElementCount;
+        list.insertAdjacentHTML("beforeend", page.inventory.map((stack, index) => (
+          '<li class="bag-item"><span>第 ' + (start + index + 1) + ' 组'
+          + (stack.display?.type ? ' · ' + escapeHtml(stack.display.type) : '') + '</span>'
+          + '<strong>' + escapeHtml(stack.display?.name ?? stack.item_id) + '</strong>'
+          + '<b>× ' + escapeHtml(stack.quantity_text ?? stack.quantity) + '</b></li>'
+        )).join(""));
+        status.textContent = "已显示 " + list.childElementCount + " / " + page.total_stacks + " 组";
+        if (!page.total_stacks) list.innerHTML = '<li class="bag-empty">背包里还没有物品。</li>';
+        cursor = page.next_cursor;
+        more.hidden = !page.has_more;
+        more.textContent = "加载更多";
+      } catch (error) {
+        if (!list.isConnected || els.panel.hidden) return;
+        if (cursor && error.code === "STATE_VERSION_CONFLICT") {
+          showToast("角色状态已变化，正在重新读取背包。");
+          try {
+            await syncServerState();
+          } catch (_) {
+            markServerUnavailable("冒险状态同步失败，切回页面时会重试。");
+          }
+          if (list.isConnected && !els.panel.hidden) renderBag();
+          return;
+        }
+        status.textContent = error.message || "背包读取失败。";
+        more.hidden = false;
+        more.textContent = "重试";
+      } finally {
+        refresh.disabled = more.disabled = false;
+      }
+    }
+
+    refresh.addEventListener("click", renderBag);
+    more.addEventListener("click", loadPage);
+    void loadPage();
   }
 
   function closePanel() {
@@ -461,7 +525,7 @@
   }
 
   function openPanel(feature) {
-    panelReturnView = state.activeView === "bag" || state.activeView === "character" ? "home" : state.activeView;
+    if (state.activeView !== "bag" && state.activeView !== "character") panelReturnView = state.activeView;
     state.activeView = feature;
     els.panel.hidden = false;
     els.adventurePanel.classList.add("with-feature-panel");
@@ -492,7 +556,8 @@
   function showFeature(button) {
     const feature = button.dataset.feature;
     setMenu(false);
-    if (feature === "bag" || feature === "character") openPanel(feature);
+    if (feature === "bag" && state.activeView === "bag") closePanel();
+    else if (feature === "bag" || feature === "character") openPanel(feature);
     else showView(feature);
   }
 
@@ -506,7 +571,7 @@
 
   async function performServerSync({ replaceLogs = false } = {}) {
     const logAfter = replaceLogs ? 0 : state.nextLogCursor;
-    const query = new URLSearchParams({ log_after: String(logAfter), log_limit: "100" });
+    const query = new URLSearchParams({ log_after: String(logAfter), log_limit: "100", include_inventory: "0" });
     const response = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/state?${query}`);
     const snapshot = response.state;
     if (!snapshot || !snapshot.character || !snapshot.hp || !snapshot.location) {
@@ -514,8 +579,10 @@
     }
 
     const previousLevel = state.character.level;
+    const previousVersion = state.stateVersion;
     csrfToken = response.csrf_token || csrfToken;
     state.stateVersion = snapshot.version;
+    state.copperTotal = snapshot.currency?.copper_total_text ?? snapshot.currency?.copper_total ?? null;
     state.currentLocationId = snapshot.location.id;
     state.currentLocationName = snapshot.location.name;
     state.timeOfDay = snapshot.time_of_day;
@@ -545,6 +612,9 @@
     serverReady = true;
     renderAll();
     refreshVisibleFeature();
+    if (state.activeView === "bag" && previousVersion !== null && previousVersion !== state.stateVersion) {
+      renderBag();
+    }
 
     if (previousLevel !== state.character.level && previousLevel > 0) {
       window.location.reload();
@@ -730,8 +800,8 @@
     showToast("正在同步冒险状态…");
     try {
       await syncServerState({ replaceLogs: true });
-      if (state.activeView === "bag" || state.activeView === "character") openPanel(state.activeView);
-      else showView(state.activeView);
+      if (state.activeView === "character") openPanel(state.activeView);
+      else if (state.activeView !== "bag") showView(state.activeView);
       els.detail.setAttribute("aria-expanded", String(state.mechanismDetailsVisible));
       els.detail.textContent = "机制明细：" + (state.mechanismDetailsVisible ? "显示" : "隐藏");
     } catch (error) {
