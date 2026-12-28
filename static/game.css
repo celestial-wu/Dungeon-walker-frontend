@@ -315,6 +315,13 @@
 .bag-drop:hover:not(:disabled) { background: #f6e1d6; border-color: #a25641; }
 .bag-item .bag-use { grid-column: 1 / -1; margin-top: 4px; color: #28543c; border-color: #9eaf89; background: #eef4e8; }
 .bag-item .bag-use:hover:not(:disabled) { border-color: #577c45; background: #dfebd9; }
+.bag-item .bag-equip { grid-column: 1 / -1; margin-top: 4px; }
+.bag-item .bag-drop[hidden] + strong { grid-column: 1; }
+.economy-view { max-width: 960px; overflow-wrap: anywhere; }
+.economy-view .bank-toolbar { margin-bottom: 16px; }
+.economy-view .row-actions { align-items: center; color: #665c49; font-size: 13px; }
+.economy-view input, .economy-view select { min-height: 32px; border: 1px solid #b8ab87; border-radius: 4px; padding: 4px 6px; background: #fffdf6; color: var(--ink); }
+.economy-view input { width: 9ch; text-align: right; }
 .bag-empty { grid-column: 1 / -1; display: grid; place-items: center; min-height: 86px; border-style: dashed; text-align: center; }
 .bag-more:not([hidden]) { display: block; margin: 14px auto 0; }
 .panel-toolbar { display: flex; align-items: center; gap: 18px; margin-bottom: 12px; color: #746b58; font-size: 13px; }

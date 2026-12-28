@@ -52,6 +52,9 @@
     returnButton: document.querySelector(".return-to-adventure"),
   };
   const copy = {
+    shop: "查看当前地点的商品和可购买数量。可在下方兑换随身钱币。",
+    income: "选择一项工作。技能检定成功后，报酬将存入随身钱包。",
+    workshop: "选择配方，使用背包中的材料制作物品。已穿戴的装备不会被消耗。",
     bank: "选择要存取的数量。点击“全部”可填入这一组的全部数量。",
     tactics: "选择冒险中的战术倾向。战斗结算接入后会使用这项设置。",
     rest: "在允许休息的地点恢复生命与伤势。",
@@ -248,7 +251,13 @@
       return `生命值 ${detail.hp_before} → ${detail.hp_after} · 本组剩余 ${detail.quantity_remaining_text ?? detail.quantity_remaining} 件`;
     }
     if (detail.action === "travel.move") {
-      return `旅行 ${detail.travel_minutes} 分钟 · ${detail.time_of_day === "day" ? "白昼" : "入夜"}`;
+      return `旅行 ${detail.travel_minutes} 分钟 · ${detail.cost_copper} 铜币 · ${detail.time_of_day === "day" ? "白昼" : "入夜"}`;
+    }
+    if (detail.action === "income.start") {
+      return `检定 d20（${detail.die}）+ ${detail.bonus} · 难度 ${detail.dc_text ?? detail.dc}`;
+    }
+    if (detail.balance_after != null) {
+      return `结算后余额 ${detail.balance_after_text ?? detail.balance_after} 铜币`;
     }
     return "";
   }
@@ -288,6 +297,16 @@
   }
 
   function renderSidebar() {
+    if (state.equipment) {
+      const values = {
+        ac: state.armorClass,
+        armor: state.equipment.armor?.name ?? "无护甲",
+        shield: state.equipment.shield?.name ?? "无",
+      };
+      document.querySelectorAll("[data-equipped]").forEach((node) => {
+        node.textContent = values[node.dataset.equipped];
+      });
+    }
     document.querySelectorAll(".character-wounds-value").forEach((item) => {
       item.textContent = String(state.character.injuries);
     });
@@ -389,13 +408,13 @@
   }
 
   function setServerButtonsDisabled() {
-    const selector = '.bag-drop, .bag-use, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
+    const selector = '.bag-drop, .bag-use, .bag-equip, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
     document.querySelectorAll(selector).forEach((button) => {
       button.disabled = !serverReady || actionPending
         || (button.classList.contains("bag-use") && state.character.hpCurrent >= state.character.hpMaximum);
     });
     if (actionPending) {
-      els.featureContent.querySelectorAll(".bank-view button, .bank-view input").forEach((control) => {
+      els.featureContent.querySelectorAll(".bank-view button, .bank-view input, .economy-view button").forEach((control) => {
         control.disabled = true;
       });
     }
@@ -441,6 +460,144 @@
     container.addEventListener("click", handleAction);
   }
 
+  function exactValue(entry, key) {
+    return entry[key + "_text"] ?? String(entry[key]);
+  }
+
+  function renderExchange(view, rates, version) {
+    if (!rates.gold || !rates.silver) return;
+    const names = { gold: "金币", silver: "银币", copper: "铜币" };
+    const units = Object.keys(names);
+    const balance = units.map((unit) => exactValue(state.currency, unit) + " " + names[unit]).join(" · ");
+    const options = units.map((unit) => `<option value="${unit}">${names[unit]}</option>`).join("");
+    const panel = section("兑换钱币", `
+      <p>${escapeHtml(balance)}</p>
+      <p>每枚金币折合 ${escapeHtml(rates.gold)} 铜币，每枚银币折合 ${escapeHtml(rates.silver)} 铜币。只能整枚兑换，总额保持不变。</p>
+      <form class="row-actions">
+        <label>数量 <input name="quantity" inputmode="numeric" value="1" required></label>
+        <select name="source" aria-label="原币种">${options}</select> 换成
+        <select name="target" aria-label="目标币种">${options}</select>
+        <button type="submit" class="action-button">兑换</button>
+      </form>`);
+    const form = panel.querySelector("form");
+    const { source, target, quantity } = form.elements;
+    target.value = "silver";
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (actionPending || !serverReady || !view.isConnected) return;
+      if (source.value === target.value) return showToast("请选择两种不同的币种。");
+      const text = quantity.value.trim();
+      const available = exactValue(state.currency, source.value);
+      if (available === "0") return showToast("目前没有可兑换的" + names[source.value] + "。");
+      try {
+        const payload = {
+          from_unit: source.value, to_unit: target.value, quantity: stackQuantity(text, available),
+        };
+        confirmAction({ action: "currency.exchange", payload, version }, "确认兑换",
+          `将 ${text} 枚${names[source.value]}兑换成${names[target.value]}，钱包总额不变。`);
+      } catch (error) {
+        showToast(error.message);
+      }
+    });
+    view.append(panel);
+  }
+
+  function economyRow(feature, entry, version) {
+    const form = document.createElement("form");
+    form.className = "item-row";
+    const isShop = feature === "shop";
+    const label = isShop ? "购买" : feature === "workshop" ? "制作" : "开始工作";
+    const time = entry.advance_time ? " · 完成后时段变化" : "";
+    let detail;
+    if (isShop) {
+      detail = `每件 ${exactValue(entry, "price_copper")} 铜币 · 还可购买 ${exactValue(entry, "remaining")} 件`;
+    } else if (feature === "workshop") {
+      const materials = entry.ingredients.map((item) => item.name + " × " + exactValue(item, "quantity")).join("、");
+      detail = `产出 ${exactValue(entry, "quantity")} 件 · 消耗${materials}和 ${exactValue(entry, "cost_copper")} 铜币${time}`;
+    } else {
+      detail = `${entry.skill}检定 · 成功可得 ${exactValue(entry, "reward_copper")} 铜币${time}`;
+    }
+    form.innerHTML = `<div><strong>${escapeHtml(entry.name)}</strong><span>${escapeHtml(detail)}</span></div>
+      <div class="row-actions">
+        ${isShop ? '<label>数量 <input inputmode="numeric" value="1" required></label>' : ""}
+        <button type="submit" class="action-button">${label}</button>
+      </div>`;
+    if (isShop && entry.remaining === 0) {
+      form.querySelector(".row-actions").remove();
+      return form;
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (actionPending || !serverReady || !form.isConnected) return;
+      if (isShop) {
+        const text = form.querySelector("input").value.trim();
+        try {
+          const quantity = stackQuantity(text, exactValue(entry, "remaining"));
+          const payload = { offer_id: entry.id, quantity };
+          confirmAction({ action: "shop.buy", payload, version }, "确认购买",
+            `${entry.name} × ${text}，单价 ${exactValue(entry, "price_copper")} 铜币。`);
+        } catch (error) {
+          showToast(error.message);
+        }
+      } else {
+        const task = feature === "workshop"
+          ? { action: "craft.start", payload: { recipe_id: entry.id }, version }
+          : { action: "income.start", payload: { activity_id: entry.id }, version };
+        confirmAction(task, label + " · " + entry.name, detail);
+      }
+    });
+    return form;
+  }
+
+  async function renderEconomy(container, feature) {
+    const view = document.createElement("div");
+    view.className = "economy-view";
+    view.innerHTML = '<div class="bank-toolbar"><span role="status">正在读取…</span><button class="action-button" type="button">刷新</button></div>';
+    container.append(view);
+    const status = view.querySelector('[role="status"]');
+    const refresh = view.querySelector("button");
+    const version = state.stateVersion;
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      try {
+        await syncServerState();
+        if (view.isConnected) renderFeature(feature);
+      } catch (_) {
+        markServerUnavailable("冒险状态同步失败，请重试。");
+      }
+    });
+    if (!serverReady || actionPending) {
+      status.textContent = actionPending ? "操作正在提交…" : "冒险状态尚未同步，请稍后刷新。";
+      return;
+    }
+    refresh.disabled = true;
+    try {
+      const catalog = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/economy`);
+      if (!view.isConnected || actionPending) return;
+      if (catalog.state_version !== version || version !== state.stateVersion) {
+        status.textContent = "角色状态有变化，正在同步…";
+        await syncServerState();
+        if (view.isConnected) status.textContent = "目录与角色版本不一致，请刷新。";
+        return;
+      }
+      const [title, entries] = {
+        shop: ["在售商品", catalog.offers], income: ["可接工作", catalog.activities],
+        workshop: ["可用配方", catalog.recipes],
+      }[feature];
+      const panel = section(title, '<div class="table-list"></div>');
+      const list = panel.querySelector(".table-list");
+      entries.forEach((entry) => list.append(economyRow(feature, entry, version)));
+      if (!entries.length) list.textContent = "当前地点暂无" + title + "。";
+      status.textContent = currentLocation().name + " · 余额 " + state.copperTotal + " 铜币";
+      view.append(panel);
+      if (feature === "shop") renderExchange(view, catalog.rates, version);
+    } catch (error) {
+      status.textContent = error.message || "目录读取失败，请刷新重试。";
+    } finally {
+      refresh.disabled = actionPending;
+    }
+  }
+
   function renderPendingFeature(container) {
     container.append(section(
       "服务端功能接入中",
@@ -453,8 +610,11 @@
     els.featureTitle.textContent = button ? button.textContent.trim() : feature;
     els.featureDescription.textContent = copy[feature] || "该模块将在后续阶段接入服务端。";
     els.featureContent.replaceChildren();
-    const renderers = { bank: renderBank, rest: renderRest, tactics: renderTactics, travel: renderTravel };
-    (renderers[feature] || renderPendingFeature)(els.featureContent);
+    const renderers = {
+      bank: renderBank, rest: renderRest, tactics: renderTactics, travel: renderTravel,
+      shop: renderEconomy, income: renderEconomy, workshop: renderEconomy,
+    };
+    (renderers[feature] || renderPendingFeature)(els.featureContent, feature);
     setServerButtonsDisabled();
   }
 
@@ -499,21 +659,25 @@
     return JSON.rawJSON(text);
   }
 
+  function availableQuantity(stack) {
+    return String(BigInt(stack.quantity_text ?? stack.quantity) - (stack.equipped_slot ? 1n : 0n));
+  }
+
   function confirmDrop(stack, group, version) {
     if (actionPending || !serverReady || version !== state.stateVersion) return;
     const dialog = els.dropDialog;
     const input = dialog.querySelector("#drop-count");
     const preview = dialog.querySelector("#drop-preview");
     const confirm = dialog.querySelector(".drop-confirm");
-    const available = stack.quantity_text ?? String(stack.quantity);
+    const available = availableQuantity(stack);
     const name = stack.display?.name ?? stack.item_id;
-    dialog.querySelector("#drop-item").textContent = `第 ${group} 组 · ${name} × ${available}`;
+    dialog.querySelector("#drop-item").textContent = `第 ${group} 组 · ${name} · 可丢弃 ${available} 件`;
 
     function updatePreview() {
       const text = input.value.trim();
       try {
         const quantity = stackQuantity(text, available);
-        const remaining = BigInt(available) - BigInt(text);
+        const remaining = BigInt(stack.quantity_text ?? stack.quantity) - BigInt(text);
         preview.textContent = remaining === 0n ? "将丢弃整组物品。" : `丢弃后本组剩余 ${remaining} 件。`;
         input.setAttribute("aria-invalid", "false");
         confirm.disabled = false;
@@ -569,6 +733,25 @@
         `使用${name}？`,
         `将消耗第 ${group} 组的 1 件${name}，本组剩余 ${remaining} 件。生命值预计从 ${hpCurrent} 恢复至 ${hpCurrent + restored} / ${hpMaximum}。`,
       );
+    });
+    item.append(button);
+  }
+
+  function addEquipmentButton(item, stack, version) {
+    const slot = stack.equipped_slot || stack.equip_slot;
+    if (!slot) return;
+    const name = stack.display?.name ?? stack.item_id;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action-button bag-equip";
+    button.disabled = actionPending;
+    button.textContent = stack.equipped_slot ? "已装备 · 卸下" : "装备" + (slot === "armor" ? "护甲" : "盾牌");
+    button.addEventListener("click", () => {
+      if (!serverReady || actionPending || version !== state.stateVersion) return;
+      const task = stack.equipped_slot
+        ? { action: "equipment.unequip", payload: { slot_id: slot }, version }
+        : { action: "equipment.equip", payload: { slot_id: slot, stack_id: stack.id }, version };
+      confirmAction(task, stack.equipped_slot ? "卸下装备" : "穿戴装备", `确认${stack.equipped_slot ? "卸下" : "装备"}${name}吗？`);
     });
     item.append(button);
   }
@@ -715,7 +898,9 @@
           const drop = item.querySelector(".bag-drop");
           drop.disabled = actionPending;
           drop.addEventListener("click", () => confirmDrop(stack, group, page.state_version));
-          addItemUseButton(item, stack, group, page.state_version);
+          drop.hidden = availableQuantity(stack) === "0";
+          if (!drop.hidden) addItemUseButton(item, stack, group, page.state_version);
+          addEquipmentButton(item, stack, page.state_version);
           list.append(item);
         });
         status.textContent = "已显示 " + list.childElementCount + " / " + page.total_stacks + " 组";
@@ -746,11 +931,11 @@
   function bankItemRow(stack, actionName) {
     const label = actionName === "bank.deposit" ? "存入" : "取出";
     const name = stack.display?.name ?? stack.item_id;
-    const available = stack.quantity_text ?? String(stack.quantity);
+    const available = availableQuantity(stack);
     const form = document.createElement("form");
     form.className = "item-row";
     form.innerHTML = `
-      <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(stack.display?.type || "")}</span></div>
+      <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(stack.display?.type || "")}${stack.equipped_slot ? " · 已装备 1 件，显示可存数量" : ""}</span></div>
       <b>× ${escapeHtml(available)}</b>
       <div class="row-actions">
         <label>数量 <input type="text" inputmode="numeric" autocomplete="off" value="1"
@@ -758,6 +943,10 @@
         <button type="button" class="action-button">全部</button>
         <button type="submit" class="action-button">${label}</button>
       </div>`;
+    if (available === "0") {
+      form.querySelector(".row-actions").remove();
+      return form;
+    }
     const input = form.querySelector("input");
     form.querySelector('[type="button"]').addEventListener("click", () => {
       input.value = available;
@@ -951,6 +1140,9 @@
     const previousVersion = state.stateVersion;
     csrfToken = response.csrf_token || csrfToken;
     state.stateVersion = snapshot.version;
+    state.equipment = snapshot.equipment;
+    state.armorClass = snapshot.armor_class;
+    state.currency = snapshot.currency;
     state.copperTotal = snapshot.currency?.copper_total_text ?? snapshot.currency?.copper_total ?? null;
     state.currentLocationId = snapshot.location.id;
     state.currentLocationName = snapshot.location.name;
@@ -1108,8 +1300,8 @@
     if (!pendingConfirm) return;
     const task = pendingConfirm;
     pendingConfirm = null;
-    if (task.action === "inventory.use" && (task.version !== state.stateVersion || !serverReady)) {
-      showToast("背包已变化，请重新确认物品和数量。");
+    if (task.version != null && (task.version !== state.stateVersion || !serverReady)) {
+      showToast("角色状态已变化，请重新确认操作。");
       return;
     }
     const result = await submitGameAction(task.action, task.payload);

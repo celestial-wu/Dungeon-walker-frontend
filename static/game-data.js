@@ -7,15 +7,6 @@
       { id: "tower", name: "山脊断塔", region: "寇托斯山脉", level: 2, description: "坍塌的石塔立在狭窄山脊上，墙缝里留着古老的符号。", risk: "高", minutes: 60 },
       { id: "harbor", name: "艾巴萨罗姆港区", region: "艾巴萨罗姆", level: 1, description: "内海港口商船云集，仓库、集市和冒险者公会都近在咫尺。", risk: "低", minutes: 45 }
     ],
-    items: [
-      { id: "old-coin", name: "旧铜币", type: "材料", description: "一枚磨损严重的古旧铜币。" },
-      { id: "healing-potion", name: "治疗药水", type: "消耗品", description: "饮用后恢复 8 点生命值。", price: 5, effect: "heal" },
-      { id: "trail-ration", name: "旅途口粮", type: "消耗品", description: "简单耐放的干粮。", price: 2 },
-      { id: "silver-scrap", name: "银质碎片", type: "材料", description: "可交给工坊处理的银屑。", price: 3 },
-      { id: "field-notes", name: "残页线索", type: "任务物品", description: "关于断塔钟声的一页旧笔记。" }
-    ],
-    shopItems: ["healing-potion", "trail-ration", "silver-scrap"],
-    recipes: [{ id: "potion-recipe", name: "简易治疗药水", description: "调配一瓶可用的恢复药剂。", ingredients: [{ id: "silver-scrap", quantity: 1 }], gold: 2, output: { id: "healing-potion", quantity: 1 } }],
     quests: [{ id: "bell", title: "失踪的铜钟", description: "调查断塔附近反复出现的钟声。", objective: "探索寇托斯河谷", rewardExperience: 80, rewardGold: 5 }],
     explorationResults: [
       { type: "reward", message: "你在河滩碎石间找到一枚旧铜币。", item: "old-coin", experience: 12 },
