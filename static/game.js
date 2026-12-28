@@ -533,9 +533,20 @@
         const text = form.querySelector("input").value.trim();
         try {
           const quantity = stackQuantity(text, exactValue(entry, "remaining"));
-          const payload = { offer_id: entry.id, quantity };
+          if (!entry.offer_version || state.copperTotal == null) {
+            showToast("缺少商品或余额信息，请刷新店铺。");
+            return;
+          }
+          const unitPrice = exactValue(entry, "price_copper");
+          const cost = BigInt(unitPrice) * BigInt(text);
+          const after = BigInt(state.copperTotal) - cost;
+          if (after < 0n) {
+            showToast(`合计 ${cost} 铜币，还差 ${-after} 铜币。`);
+            return;
+          }
+          const payload = { offer_id: entry.id, quantity, offer_version: entry.offer_version };
           confirmAction({ action: "shop.buy", payload, version }, "确认购买",
-            `${entry.name} × ${text}，单价 ${exactValue(entry, "price_copper")} 铜币。`);
+            `${entry.name} × ${text}，单价 ${unitPrice} 铜币，合计 ${cost} 铜币。购买后预计剩余 ${after} 铜币。`);
         } catch (error) {
           showToast(error.message);
         }
