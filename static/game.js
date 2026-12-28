@@ -506,13 +506,15 @@
     const form = document.createElement("form");
     form.className = "item-row";
     const isShop = feature === "shop";
-    const label = isShop ? "购买" : feature === "workshop" ? "制作" : "开始工作";
+    const isWorkshop = feature === "workshop";
+    const label = isShop ? "购买" : isWorkshop ? "制作" : "开始工作";
     const time = entry.advance_time ? " · 完成后时段变化" : "";
+    const materials = isWorkshop
+      ? entry.ingredients.map((item) => item.name + " × " + exactValue(item, "quantity")).join("、") : "";
     let detail;
     if (isShop) {
       detail = `每件 ${exactValue(entry, "price_copper")} 铜币 · 还可购买 ${exactValue(entry, "remaining")} 件`;
-    } else if (feature === "workshop") {
-      const materials = entry.ingredients.map((item) => item.name + " × " + exactValue(item, "quantity")).join("、");
+    } else if (isWorkshop) {
       detail = `产出 ${exactValue(entry, "quantity")} 件 · 消耗${materials}和 ${exactValue(entry, "cost_copper")} 铜币${time}`;
     } else {
       detail = `${entry.skill}检定 · 成功可得 ${exactValue(entry, "reward_copper")} 铜币${time}`;
@@ -550,10 +552,23 @@
         } catch (error) {
           showToast(error.message);
         }
+      } else if (isWorkshop) {
+        if (!entry.recipe_version || state.copperTotal == null) {
+          showToast("缺少配方或余额信息，请刷新工坊。");
+          return;
+        }
+        const cost = BigInt(exactValue(entry, "cost_copper"));
+        const after = BigInt(state.copperTotal) - cost;
+        if (after < 0n) {
+          showToast(`制作需要 ${cost} 铜币，还差 ${-after} 铜币。`);
+          return;
+        }
+        const payload = { recipe_id: entry.id, recipe_version: entry.recipe_version };
+        const timing = entry.advance_time ? "制作完成后会推进一个时段。" : "制作完成后时段不变。";
+        confirmAction({ action: "craft.start", payload, version }, "确认制作",
+          `消耗${materials}和 ${cost} 铜币，制作${entry.name} × ${exactValue(entry, "quantity")}。制作后预计剩余 ${after} 铜币。` + timing);
       } else {
-        const task = feature === "workshop"
-          ? { action: "craft.start", payload: { recipe_id: entry.id }, version }
-          : { action: "income.start", payload: { activity_id: entry.id }, version };
+        const task = { action: "income.start", payload: { activity_id: entry.id }, version };
         confirmAction(task, label + " · " + entry.name, detail);
       }
     });
