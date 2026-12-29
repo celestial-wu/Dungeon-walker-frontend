@@ -829,6 +829,19 @@
     item.append(button);
   }
 
+  function showInitialAssets(list, receipt) {
+    const details = document.createElement("details");
+    details.className = "bag-initial-assets";
+    const summary = document.createElement("summary");
+    summary.textContent = "初始资产发放记录";
+    const entries = receipt.items.map((item) => item.name + " × " + exactValue(item, "quantity"));
+    if (receipt.copper > 0) entries.unshift(exactValue(receipt, "copper") + " 铜币");
+    const description = document.createElement("p");
+    description.textContent = "首次进入冒险时获得 " + entries.join("、") + "。";
+    details.append(summary, description);
+    list.before(details);
+  }
+
   function renderBag() {
     if (els.dropDialog.open || pendingConfirm?.action === "inventory.use") {
       if (els.dropDialog.open) els.dropDialog.close();
@@ -957,6 +970,7 @@
         total = page.total_stacks;
         state.copperTotal = page.currency.copper_total_text ?? page.currency.copper_total;
         renderSidebar();
+        if (!cursor && page.initial_assets) showInitialAssets(list, page.initial_assets);
         page.inventory.forEach((stack) => {
           const group = list.childElementCount + 1;
           const name = stack.display?.name ?? stack.item_id;
