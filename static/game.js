@@ -254,7 +254,10 @@
       return `旅行 ${detail.travel_minutes} 分钟 · ${detail.cost_copper} 铜币 · ${detail.time_of_day === "day" ? "白昼" : "入夜"}`;
     }
     if (detail.action === "income.start") {
-      return `检定 d20（${detail.die}）+ ${detail.bonus} · 难度 ${detail.dc_text ?? detail.dc}`;
+      const skill = bootstrap.skill_names?.[detail.skill_id] || "技能";
+      const bonus = exactValue(detail, "bonus");
+      const modifier = bonus.startsWith("-") ? "− " + bonus.slice(1) : "+ " + bonus;
+      return `${skill}检定 d20（${detail.die}）${modifier} · 难度 ${exactValue(detail, "dc")}`;
     }
     if (detail.balance_after != null) {
       return `结算后余额 ${detail.balance_after_text ?? detail.balance_after} 铜币`;
@@ -508,16 +511,26 @@
     const isShop = feature === "shop";
     const isWorkshop = feature === "workshop";
     const label = isShop ? "购买" : isWorkshop ? "制作" : "开始工作";
-    const time = entry.advance_time ? " · 完成后时段变化" : "";
     const materials = isWorkshop
       ? entry.ingredients.map((item) => item.name + " × " + exactValue(item, "quantity")).join("、") : "";
     let detail;
+    let incomeMessage;
     if (isShop) {
       detail = `每件 ${exactValue(entry, "price_copper")} 铜币 · 还可购买 ${exactValue(entry, "remaining")} 件`;
     } else if (isWorkshop) {
+      const time = entry.advance_time ? " · 完成后时段变化" : "";
       detail = `产出 ${exactValue(entry, "quantity")} 件 · 消耗${materials}和 ${exactValue(entry, "cost_copper")} 铜币${time}`;
     } else {
-      detail = `${entry.skill}检定 · 成功可得 ${exactValue(entry, "reward_copper")} 铜币${time}`;
+      if (!entry.activity_version || !Number.isInteger(entry.success_percent)
+          || entry.success_percent < 0 || entry.success_percent > 100) {
+        throw new Error("工作信息不完整，请刷新工作列表。");
+      }
+      const check = `${entry.skill}检定，成功率 ${entry.success_percent}%`;
+      const reward = exactValue(entry, "reward_copper");
+      const time = entry.advance_time ? "耗时 1 个时段" : "时段不变";
+      detail = `${check} · 成功可得 ${reward} 铜币 · ${time}`;
+      const timing = entry.advance_time ? "无论成败，都会推进一个时段。" : "完成后时段不变。";
+      incomeMessage = `${check}。成功可得 ${reward} 铜币，失败无报酬。${timing}`;
     }
     form.innerHTML = `<div><strong>${escapeHtml(entry.name)}</strong><span>${escapeHtml(detail)}</span></div>
       <div class="row-actions">
@@ -568,8 +581,8 @@
         confirmAction({ action: "craft.start", payload, version }, "确认制作",
           `消耗${materials}和 ${cost} 铜币，制作${entry.name} × ${exactValue(entry, "quantity")}。制作后预计剩余 ${after} 铜币。` + timing);
       } else {
-        const task = { action: "income.start", payload: { activity_id: entry.id }, version };
-        confirmAction(task, label + " · " + entry.name, detail);
+        const payload = { activity_id: entry.id, activity_version: entry.activity_version };
+        confirmAction({ action: "income.start", payload, version }, label + " · " + entry.name, incomeMessage);
       }
     });
     return form;
