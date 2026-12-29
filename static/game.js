@@ -58,7 +58,7 @@
     bank: "选择要存取的数量。点击“全部”可填入这一组的全部数量。",
     tactics: "选择冒险中的战术倾向。战斗结算接入后会使用这项设置。",
     rest: "在允许休息的地点恢复生命与伤势。",
-    travel: "选择目的地。旅行条件和结算由服务端校验。",
+    travel: "选择目的地，核对旅费和抵达时段后出发。",
   };
 
   const preferences = loadUiPreferences();
@@ -251,7 +251,7 @@
       return `生命值 ${detail.hp_before} → ${detail.hp_after} · 本组剩余 ${detail.quantity_remaining_text ?? detail.quantity_remaining} 件`;
     }
     if (detail.action === "travel.move") {
-      return `旅行 ${detail.travel_minutes} 分钟 · ${detail.cost_copper} 铜币 · ${detail.time_of_day === "day" ? "白昼" : "入夜"}`;
+      return `旅行 ${detail.travel_minutes} 分钟 · ${exactValue(detail, "cost_copper")} 铜币 · ${detail.time_of_day === "day" ? "白昼" : "入夜"}`;
     }
     if (detail.action === "income.start") {
       const skill = bootstrap.skill_names?.[detail.skill_id] || "技能";
@@ -406,12 +406,8 @@
     return node;
   }
 
-  function row(name, detail, button) {
-    return '<div class="table-row"><div><strong>' + name + "</strong><span>" + detail + "</span></div>" + (button || "") + "</div>";
-  }
-
   function setServerButtonsDisabled() {
-    const selector = '.bag-drop, .bag-use, .bag-equip, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="travel"]';
+    const selector = '.bag-drop, .bag-use, .bag-equip, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"]';
     document.querySelectorAll(selector).forEach((button) => {
       button.disabled = !serverReady || actionPending
         || (button.classList.contains("bag-use") && state.character.hpCurrent >= state.character.hpMaximum);
@@ -446,21 +442,39 @@
     container.addEventListener("click", handleAction);
   }
 
-  function renderTravel(container) {
-    const destinations = Object.values(locations).filter((place) => place.id !== state.currentLocationId);
-    container.append(section(
-      "可前往地点",
-      destinations.map((place) => {
-        const minimumLevel = Number(place.level) || 1;
-        const locked = state.character.level < minimumLevel;
-        const detail = [place.region, "等级 " + minimumLevel, place.risk].filter(Boolean).join(" · ");
-        const travelButton = locked
-          ? '<button type="button" class="action-button" disabled>等级不足</button>'
-          : action("旅行", "travel", place.id);
-        return row(escapeHtml(place.name), escapeHtml(detail), travelButton);
-      }).join("") || '<p class="muted">当前没有其他目的地。</p>',
-    ));
-    container.addEventListener("click", handleAction);
+  function travelRow(route, version) {
+    const cost = exactValue(route, "cost_copper");
+    if (route.from_location_id !== state.currentLocationId || !route.destination_id || !route.destination_name
+        || !route.travel_version || !Number.isSafeInteger(route.minimum_level) || route.minimum_level < 1
+        || !Number.isSafeInteger(route.travel_minutes) || route.travel_minutes < 0
+        || !["day", "night"].includes(route.arrival_time_of_day)
+        || !/^\d+$/.test(cost) || state.copperTotal == null) {
+      throw new Error("旅行信息不完整，请刷新路线。");
+    }
+    const after = BigInt(state.copperTotal) - BigInt(cost);
+    const arrival = route.arrival_time_of_day === "day" ? "白昼" : "入夜";
+    const timing = `耗时 ${route.travel_minutes} 分钟，预计${arrival}抵达`;
+    const balance = after < 0n ? `还差 ${-after} 铜币` : `预计剩余 ${after} 铜币`;
+    const payment = `旅费 ${cost} 铜币，${balance}`;
+    const detail = [route.region, "最低等级 " + route.minimum_level, timing].filter(Boolean).join(" · ");
+    const row = document.createElement("div");
+    row.className = "table-row";
+    row.innerHTML = `<div><strong>${escapeHtml(route.destination_name)}</strong>
+      <span>${escapeHtml(detail)}</span><span>${escapeHtml(payment)}</span></div>
+      <button type="button" class="action-button">旅行</button>`;
+    const button = row.querySelector("button");
+    if (state.character.level < route.minimum_level || after < 0n) {
+      button.disabled = true;
+      button.textContent = state.character.level < route.minimum_level ? "等级不足" : "余额不足";
+    } else {
+      button.addEventListener("click", () => {
+        if (actionPending || !serverReady || !row.isConnected || version !== state.stateVersion) return;
+        const payload = { destination_id: route.destination_id, travel_version: route.travel_version };
+        confirmAction({ action: "travel.move", payload, version }, "确认旅行",
+          `从${currentLocation().name}前往${route.destination_name}，${timing}。${payment}。`);
+      });
+    }
+    return row;
   }
 
   function exactValue(entry, key) {
@@ -622,7 +636,7 @@
     return form;
   }
 
-  async function renderEconomy(container, feature) {
+  async function renderCatalog(container, feature) {
     const view = document.createElement("div");
     view.className = "economy-view";
     view.innerHTML = '<div class="bank-toolbar"><span role="status">正在读取…</span><button class="action-button" type="button">刷新</button></div>';
@@ -645,7 +659,8 @@
     }
     refresh.disabled = true;
     try {
-      const catalog = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/economy`);
+      const resource = feature === "travel" ? "travel" : "economy";
+      const catalog = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/${resource}`);
       if (!view.isConnected || actionPending) return;
       if (catalog.state_version !== version || version !== state.stateVersion) {
         status.textContent = "角色状态有变化，正在同步…";
@@ -655,11 +670,13 @@
       }
       const [title, entries] = {
         shop: ["在售商品", catalog.offers], income: ["可接工作", catalog.activities],
-        workshop: ["可用配方", catalog.recipes],
+        workshop: ["可用配方", catalog.recipes], travel: ["可用路线", catalog.routes],
       }[feature];
       const panel = section(title, '<div class="table-list"></div>');
       const list = panel.querySelector(".table-list");
-      entries.forEach((entry) => list.append(economyRow(feature, entry, version)));
+      entries.forEach((entry) => list.append(
+        feature === "travel" ? travelRow(entry, version) : economyRow(feature, entry, version),
+      ));
       if (!entries.length) list.textContent = "当前地点暂无" + title + "。";
       status.textContent = currentLocation().name + " · 余额 " + state.copperTotal + " 铜币";
       view.append(panel);
@@ -684,8 +701,8 @@
     els.featureDescription.textContent = copy[feature] || "该模块将在后续阶段接入服务端。";
     els.featureContent.replaceChildren();
     const renderers = {
-      bank: renderBank, rest: renderRest, tactics: renderTactics, travel: renderTravel,
-      shop: renderEconomy, income: renderEconomy, workshop: renderEconomy,
+      bank: renderBank, rest: renderRest, tactics: renderTactics,
+      travel: renderCatalog, shop: renderCatalog, income: renderCatalog, workshop: renderCatalog,
     };
     (renderers[feature] || renderPendingFeature)(els.featureContent, feature);
     setServerButtonsDisabled();
@@ -1391,19 +1408,7 @@
       void submitGameAction("rest.start", { kind: "long" });
     } else if (actionName === "tactic") {
       void submitGameAction("tactic.set", { tactic_id: button.dataset.id });
-    } else if (actionName === "travel") {
-      confirmTravel(button.dataset.id);
     }
-  }
-
-  function confirmTravel(destinationId) {
-    const destination = locations[destinationId];
-    if (!destination) return;
-    confirmAction(
-      { action: "travel.move", payload: { destination_id: destinationId } },
-      "确认旅行",
-      "确认前往" + destination.name + "吗？服务端将校验路线和等级，并更新地点与时段。",
-    );
   }
 
   function confirmAction(task, title, message) {
