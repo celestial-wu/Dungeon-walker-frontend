@@ -467,41 +467,75 @@
     return entry[key + "_text"] ?? String(entry[key]);
   }
 
-  function renderExchange(view, rates, version) {
-    if (!rates.gold || !rates.silver) return;
+  function renderExchange(view, catalog, version) {
+    const { rates, exchange_version: exchangeVersion, exchange_wallet: wallet } = catalog;
+    if (rates && !Object.keys(rates).length) return;
     const names = { gold: "金币", silver: "银币", copper: "铜币" };
     const units = Object.keys(names);
-    const balance = units.map((unit) => exactValue(state.currency, unit) + " " + names[unit]).join(" · ");
+    const walletText = (coins) => units.map((unit) => coins[unit] + " " + names[unit]).join(" · ");
+    if (typeof exchangeVersion !== "string" || !exchangeVersion || !wallet || rates?.copper !== 1
+        || !units.every((unit) => Number.isSafeInteger(rates[unit]) && rates[unit] > 0)
+        || rates.gold <= rates.silver || rates.silver <= 1 || rates.gold % rates.silver !== 0
+        || !units.every((unit) => /^\d+$/.test(exactValue(wallet, unit)))) {
+      throw new Error("兑换信息不完整，请刷新店铺。");
+    }
+    const coins = Object.fromEntries(units.map((unit) => [unit, BigInt(exactValue(wallet, unit))]));
+    const total = units.reduce((sum, unit) => sum + coins[unit] * BigInt(rates[unit]), 0n);
+    if (String(total) !== exactValue(wallet, "copper_total") || String(total) !== String(state.copperTotal)) {
+      throw new Error("钱包信息已变化，请刷新店铺。");
+    }
     const options = units.map((unit) => `<option value="${unit}">${names[unit]}</option>`).join("");
     const panel = section("兑换钱币", `
-      <p>${escapeHtml(balance)}</p>
+      <p>当前持有 ${walletText(coins)}</p>
       <p>每枚金币折合 ${escapeHtml(rates.gold)} 铜币，每枚银币折合 ${escapeHtml(rates.silver)} 铜币。只能整枚兑换，总额保持不变。</p>
       <form class="row-actions">
         <label>数量 <input name="quantity" inputmode="numeric" value="1" required></label>
         <select name="source" aria-label="原币种">${options}</select> 换成
         <select name="target" aria-label="目标币种">${options}</select>
         <button type="submit" class="action-button">兑换</button>
-      </form>`);
+      </form>
+      <p class="exchange-preview" aria-live="polite"></p>`);
     const form = panel.querySelector("form");
     const { source, target, quantity } = form.elements;
+    const preview = panel.querySelector(".exchange-preview");
+    const submit = form.querySelector("button");
     target.value = "silver";
+
+    function updatePreview() {
+      const from = source.value;
+      const to = target.value;
+      const text = quantity.value.trim();
+      submit.disabled = true;
+      try {
+        if (from === to) throw new RangeError("请选择两种不同的币种。");
+        if (coins[from] === 0n) throw new RangeError(`目前没有可兑换的${names[from]}。`);
+        const count = stackQuantity(text, coins[from]);
+        const value = BigInt(text) * BigInt(rates[from]);
+        if (value % BigInt(rates[to]) !== 0n) {
+          const step = BigInt(rates[to]) / BigInt(rates[from]);
+          throw new RangeError(`每 ${step} 枚${names[from]}可换 1 枚${names[to]}，请输入 ${step} 的整数倍。`);
+        }
+        const received = value / BigInt(rates[to]);
+        const after = { ...coins };
+        after[from] -= BigInt(text);
+        after[to] += received;
+        preview.textContent = `${text} 枚${names[from]}可换 ${received} 枚${names[to]}。兑换后持有 ${walletText(after)}，总额仍为 ${total} 铜币。`;
+        submit.disabled = actionPending || !serverReady;
+        return { from_unit: from, to_unit: to, quantity: count, exchange_version: exchangeVersion };
+      } catch (error) {
+        preview.textContent = error.message;
+        return null;
+      }
+    }
+
+    form.addEventListener("input", updatePreview);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (actionPending || !serverReady || !view.isConnected) return;
-      if (source.value === target.value) return showToast("请选择两种不同的币种。");
-      const text = quantity.value.trim();
-      const available = exactValue(state.currency, source.value);
-      if (available === "0") return showToast("目前没有可兑换的" + names[source.value] + "。");
-      try {
-        const payload = {
-          from_unit: source.value, to_unit: target.value, quantity: stackQuantity(text, available),
-        };
-        confirmAction({ action: "currency.exchange", payload, version }, "确认兑换",
-          `将 ${text} 枚${names[source.value]}兑换成${names[target.value]}，钱包总额不变。`);
-      } catch (error) {
-        showToast(error.message);
-      }
+      const payload = updatePreview();
+      if (payload) confirmAction({ action: "currency.exchange", payload, version }, "确认兑换", preview.textContent);
     });
+    updatePreview();
     view.append(panel);
   }
 
@@ -629,7 +663,7 @@
       if (!entries.length) list.textContent = "当前地点暂无" + title + "。";
       status.textContent = currentLocation().name + " · 余额 " + state.copperTotal + " 铜币";
       view.append(panel);
-      if (feature === "shop") renderExchange(view, catalog.rates, version);
+      if (feature === "shop") renderExchange(view, catalog, version);
     } catch (error) {
       status.textContent = error.message || "目录读取失败，请刷新重试。";
     } finally {
@@ -1181,7 +1215,6 @@
     state.stateVersion = snapshot.version;
     state.equipment = snapshot.equipment;
     state.armorClass = snapshot.armor_class;
-    state.currency = snapshot.currency;
     state.copperTotal = snapshot.currency?.copper_total_text ?? snapshot.currency?.copper_total ?? null;
     state.currentLocationId = snapshot.location.id;
     state.currentLocationName = snapshot.location.name;
