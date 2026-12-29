@@ -303,6 +303,17 @@
 .bag-sort { min-width: 0; margin: 0; padding: 0; border: 0; }
 .bag-sort select { min-height: 31px; padding: 4px 6px; border: 1px solid #b8ab87; border-radius: 4px; background: #fbf8ef; color: #4e5c4a; font: inherit; }
 .bag-sort select:disabled { opacity: .6; }
+.container-capacity:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+  color: #4e5c4a;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.container-capacity .capacity-warning { color: #8c3b28; font-weight: 600; }
 .bag-initial-assets { margin: 0 0 12px; color: #685e4c; font-size: 13px; overflow-wrap: anywhere; }
 .bag-initial-assets summary { cursor: pointer; color: var(--green); }
 .bag-initial-assets p { margin: 6px 0 0; line-height: 1.6; font-variant-numeric: tabular-nums; }

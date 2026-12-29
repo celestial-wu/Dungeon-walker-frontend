@@ -829,6 +829,35 @@
     item.append(button);
   }
 
+  function renderCapacity(node, page) {
+    node.replaceChildren();
+    const limits = page.capacity;
+    if (!limits) return;
+
+    function addLabel(text, warning) {
+      const label = document.createElement("span");
+      label.textContent = text;
+      if (warning) label.className = "capacity-warning";
+      node.append(label);
+    }
+
+    function showUsage(name, used, maximum, unit = "") {
+      const remaining = BigInt(maximum) - BigInt(used);
+      const note = remaining < 0n ? `（超出 ${-remaining}${unit}）` : remaining === 0n ? "（已满）" : "";
+      addLabel(`${name} ${used} / ${maximum}${unit}${note}`, remaining <= 0n);
+    }
+
+    if (limits.unavailable) return addLabel("容量信息暂不可用", true);
+    if (limits.max_stacks != null) {
+      showUsage("容量", page.total_stacks, exactValue(limits, "max_stacks"), " 组");
+    }
+    if (limits.max_weight != null) {
+      const maximum = exactValue(limits, "max_weight");
+      if (limits.weight == null) addLabel(`负重未知（上限 ${maximum}）`, true);
+      else showUsage("负重", exactValue(limits, "weight"), maximum);
+    }
+  }
+
   function showInitialAssets(list, receipt) {
     const details = document.createElement("details");
     details.className = "bag-initial-assets";
@@ -867,6 +896,7 @@
           <button class="action-button bag-refresh" type="button">刷新</button>
         </div>
       </div>
+      <div class="container-capacity"></div>
       <ul class="bag-list" aria-label="背包物品"></ul>
       <button type="button" class="action-button bag-more" hidden>加载更多</button>`;
     panel.scrollTop = 0;
@@ -879,6 +909,7 @@
     order.addEventListener("change", () => { bagSortMode = order.value; });
     sort.disabled = actionPending;
     const list = panel.querySelector(".bag-list");
+    const capacity = panel.querySelector(".container-capacity");
     const more = panel.querySelector(".bag-more");
     const stacks = [];
     let total = 0;
@@ -905,6 +936,7 @@
     async function reloadStaleBag() {
       stacks.length = total = 0;
       list.replaceChildren();
+      capacity.replaceChildren();
       more.hidden = true;
       showToast("角色状态已变化，正在重新读取背包。");
       try {
@@ -970,6 +1002,7 @@
         total = page.total_stacks;
         state.copperTotal = page.currency.copper_total_text ?? page.currency.copper_total;
         renderSidebar();
+        if (!cursor) renderCapacity(capacity, page);
         if (!cursor && page.initial_assets) showInitialAssets(list, page.initial_assets);
         page.inventory.forEach((stack) => {
           const group = list.childElementCount + 1;
@@ -1066,11 +1099,13 @@
       <div class="bank-columns" hidden>
         <section class="feature-section">
           <h3>背包物品 <small></small></h3>
+          <div class="container-capacity"></div>
           <div class="item-list"></div>
           <button type="button" class="action-button bag-more" hidden>加载更多</button>
         </section>
         <section class="feature-section">
           <h3>银行物品 <small></small></h3>
+          <div class="container-capacity"></div>
           <div class="item-list"></div>
         </section>
       </div>`;
@@ -1080,6 +1115,7 @@
     const columns = view.querySelector(".bank-columns");
     const [bagList, bankList] = columns.querySelectorAll(".item-list");
     const [bagCount, bankCount] = columns.querySelectorAll("small");
+    const [bagCapacity, bankCapacity] = columns.querySelectorAll(".container-capacity");
     const more = columns.querySelector(".bag-more");
     const version = state.stateVersion;
     let cursor = null;
@@ -1118,15 +1154,17 @@
             throw new ApiError("INVALID_RESPONSE", "无法读取银行数据。");
           }
           if (vault.state_version !== version) throw new ApiError("STATE_VERSION_CONFLICT", "银行数据已变化。");
-          bankCount.textContent = `${vault.total_stacks} 组`;
+          bankCount.textContent = `共 ${vault.total_stacks} 组`;
+          renderCapacity(bankCapacity, vault);
           vault.bank.forEach((stack) => bankList.append(bankItemRow(stack, "bank.withdraw")));
           if (!vault.bank.length) bankList.innerHTML = '<p class="bag-empty">银行里还没有物品。</p>';
         }
         const page = await loadInventoryPage(cursor);
         if (!isCurrent()) return;
         if (page.state_version !== version) throw new ApiError("STATE_VERSION_CONFLICT", "背包数据已变化。");
+        if (!cursor) renderCapacity(bagCapacity, page);
         page.inventory.forEach((stack) => bagList.append(bankItemRow(stack, "bank.deposit")));
-        bagCount.textContent = `${bagList.childElementCount} / ${page.total_stacks} 组`;
+        bagCount.textContent = `已显示 ${bagList.childElementCount} / ${page.total_stacks} 组`;
         if (!page.total_stacks) bagList.innerHTML = '<p class="bag-empty">背包里还没有物品。</p>';
         cursor = page.next_cursor;
         more.hidden = !page.has_more;
