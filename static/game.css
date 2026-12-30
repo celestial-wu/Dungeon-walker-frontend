@@ -367,6 +367,8 @@
 .party-card > strong { color: #4c493f; font-size: 14px; }
 .party-card > span { color: #81765f; font-size: 12px; }
 .party-card code, .party-view code { overflow-wrap: anywhere; color: #55482d; }
+.party-quest-card ul { margin: 4px 0; padding-left: 20px; color: #514c40; }
+.party-quest-roster { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .party-form { display: flex; align-items: end; flex-wrap: wrap; gap: 9px; }
 .party-form label { display: grid; gap: 4px; color: #665c49; font-size: 13px; }
 .party-form input { min-height: 34px; width: min(100%, 34rem); padding: 5px 8px; border: 1px solid #b8ab87; border-radius: 4px; background: #fffdf6; color: var(--ink); }

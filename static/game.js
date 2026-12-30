@@ -1102,6 +1102,24 @@
         html += `<section class="feature-section"><h3>${party.is_captain ? "队伍管理" : "离开队伍"}</h3><p>${party.is_captain ? "队长离队会解散队伍，并取消尚未处理的请求。" : "离队后可以申请加入其他队伍。"}</p><button class="action-button" type="button" data-party-action="party.leave" data-party-version="${party.version}">${party.is_captain ? "解散队伍" : "退出队伍"}</button></section>`;
       }
 
+      const availablePartyQuests = data.available_party_quests || [];
+      if (party?.is_captain && availablePartyQuests.length) {
+        html += `<section class="feature-section"><h3>可开始的组队任务</h3><div class="party-card-list">${availablePartyQuests.map((quest) => `<article class="party-card"><strong>${escapeHtml(quest.title)}</strong><span>${escapeHtml(quest.description)}</span><span>任务道具 ${escapeHtml(quest.task_item_name)} · 每位符合条件的队员可领取 ${escapeHtml(exactValue(quest, "reward_copper"))} 铜币</span><button class="action-button" type="button" data-party-action="party.quest.start" data-quest-id="${escapeHtml(quest.quest_id)}" data-quest-version="${escapeHtml(quest.quest_version)}" data-party-version="${party.version}">开始任务并锁定队伍</button></article>`).join("")}</div><p>开始后不能加入新队员。任务道具暂不消耗。</p></section>`;
+      }
+
+      const partyQuests = data.party_quests || [];
+      if (partyQuests.length) {
+        html += `<section class="feature-section"><h3>组队任务</h3><div class="party-card-list">${partyQuests.map((quest) => {
+          const objectiveList = quest.objectives.map((objective) => `<li>${escapeHtml(objective.location_name)}探索 ${objective.progress} / ${objective.required}</li>`).join("");
+          const roster = quest.members.map((member) => `<span>${escapeHtml(member.name)}${member.claimed ? " · 已领取" : member.left ? (member.reward_eligible ? " · 已离队，可领取" : " · 已离队，无奖励") : ""}</span>`).join("");
+          const statusText = quest.status === "active" ? "进行中" : "已完成，可分别领取个人奖励";
+          const claim = quest.can_claim ? `<button class="action-button" type="button" data-party-quest-claim="${escapeHtml(quest.id)}">领取我的 ${escapeHtml(exactValue(quest, "reward_copper"))} 铜币</button>` : "";
+          const cancel = quest.status === "active" && party?.is_captain && party.id === quest.party_id
+            ? `<button class="action-button" type="button" data-party-action="party.quest.cancel" data-party-quest-id="${escapeHtml(quest.id)}" data-party-version="${quest.party_version}">取消任务</button>` : "";
+          return `<article class="party-card party-quest-card"><strong>${escapeHtml(quest.title)} · ${statusText}</strong><span>${escapeHtml(quest.description)}</span><ul>${objectiveList}</ul><div class="party-quest-roster">${roster}</div><div class="action-row">${claim}${cancel}</div></article>`;
+        }).join("")}</div></section>`;
+      }
+
       const requests = data.requests || [];
       const canRespond = party ? party.is_captain : true;
       const actionable = requests.filter((request) => request.type === "invitation" ? !party : canRespond);
@@ -1134,6 +1152,8 @@
     async function submitPartyAction(actionName, version, payload, button) {
       if (actionName === "party.leave" && !window.confirm(button.textContent.trim() === "解散队伍"
         ? "确定解散队伍吗？所有成员都会离队。" : "确定退出队伍吗？")) return;
+      if (actionName === "party.quest.start" && !window.confirm("开始任务后将锁定当前队伍成员，不能再加入队员。任务道具暂不消耗，是否开始？")) return;
+      if (actionName === "party.quest.cancel" && !window.confirm("取消后所有队员都不能领取奖励，确定取消吗？")) return;
       view.querySelectorAll("button, input").forEach((control) => { control.disabled = true; });
       status.textContent = "正在提交队伍操作…";
       try {
@@ -1177,10 +1197,19 @@
       void submitPartyAction(form.dataset.partyForm, version, payload, form.querySelector("button"));
     });
     view.addEventListener("click", (event) => {
+      const claim = event.target.closest("[data-party-quest-claim]");
+      if (claim && !claim.disabled) {
+        void submitGameAction("party.quest.claim", { party_quest_id: claim.dataset.partyQuestClaim });
+        return;
+      }
       const button = event.target.closest("[data-party-action]");
       if (!button || button.disabled) return;
       const actionName = button.dataset.partyAction;
-      const payload = button.dataset.requestId ? { request_id: button.dataset.requestId } : {};
+      const payload = button.dataset.requestId ? { request_id: button.dataset.requestId }
+        : actionName === "party.quest.start"
+          ? { quest_id: button.dataset.questId, quest_version: button.dataset.questVersion }
+          : actionName === "party.quest.cancel"
+            ? { party_quest_id: button.dataset.partyQuestId } : {};
       void submitPartyAction(actionName, Number(button.dataset.partyVersion), payload, button);
     });
     void load();
