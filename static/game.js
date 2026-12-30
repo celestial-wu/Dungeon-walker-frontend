@@ -60,6 +60,7 @@
     rest: "在允许休息的地点恢复生命与伤势。",
     travel: "选择目的地，核对旅费和抵达时段后出发。",
     quests: "在当前地点接取任务。前往目标地点完成探索，再回到任务页领取奖励。",
+    mail: "打开邮件查看正文。领取时，铜币存入钱包，物品放入背包。",
   };
 
   const preferences = loadUiPreferences();
@@ -69,6 +70,8 @@
   let actionPending = false;
   let syncPromise = null;
   let pendingConfirm = null;
+  const mailCursors = [];
+  let openMailId = null;
   let panelReturnView = "home";
   let bagSortMode = "category";
   let toastTimer = null;
@@ -693,6 +696,84 @@
     }
   }
 
+  function mailRow(mail, version, redraw) {
+    const row = document.createElement("article");
+    const unread = !mail.read_at;
+    const expanded = !unread && mail.mail_id === openMailId;
+    const attachments = mail.items.map((item) => `${item.name} × ${exactValue(item, "quantity")}`);
+    if (mail.copper) attachments.unshift(exactValue(mail, "copper") + " 铜币");
+    const summary = attachments.join("、");
+    const stamp = new Date(mail.created_at).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" });
+    const attachmentStatus = mail.claimed_at ? "附件已领取" : "附件待领取";
+    row.className = unread ? "mail-row unread" : "mail-row";
+    row.innerHTML = `<div><strong>${escapeHtml(mail.title)}</strong>
+      <span>${unread ? "未读" : "已读"} · ${escapeHtml(stamp)}${summary ? " · " + attachmentStatus : ""}</span></div>
+      <button type="button" class="action-button" aria-expanded="${expanded}">${expanded ? "收起" : "阅读"}</button>`;
+    const current = () => row.isConnected && serverReady && !actionPending && version === state.stateVersion;
+    row.querySelector("button").addEventListener("click", () => {
+      if (!current()) return;
+      openMailId = expanded ? null : mail.mail_id;
+      if (unread) {
+        void submitGameAction("mail.read", { mail_id: mail.mail_id });
+      } else redraw();
+    });
+    if (expanded) {
+      const body = document.createElement("div");
+      body.className = "mail-body";
+      body.innerHTML = `<p>${escapeHtml(mail.body)}</p>`;
+      if (summary) {
+        const label = document.createElement("span");
+        label.textContent = "附件 · " + summary;
+        body.append(label);
+        if (!mail.claimed_at) {
+          const claim = document.createElement("button");
+          claim.type = "button";
+          claim.className = "action-button";
+          claim.textContent = "领取附件";
+          claim.addEventListener("click", () => {
+            if (!current()) return;
+            confirmAction({ action: "mail.claim", payload: { mail_id: mail.mail_id }, version },
+              "领取附件", `领取「${mail.title}」中的${summary}？背包容量或负重不足时，全部附件都会保留在邮件中。`);
+          });
+          body.append(claim);
+        }
+      }
+      row.append(body);
+    }
+    return row;
+  }
+
+  function renderMail(view, page, version) {
+    const panel = section("收件箱", '<div class="mail-list"></div>');
+    const list = panel.querySelector(".mail-list");
+    function redraw() {
+      list.replaceChildren(...page.messages.map((mail) => mailRow(mail, version, redraw)));
+      if (!page.messages.length) list.textContent = "暂无邮件。";
+      list.querySelector(".mail-body")?.scrollIntoView({ block: "nearest" });
+    }
+    if (mailCursors.length || page.next_cursor) {
+      const nav = document.createElement("div");
+      nav.className = "action-row";
+      nav.innerHTML = `<button type="button" class="action-button">上一页</button>
+        <span>第 ${mailCursors.length + 1} 页</span><button type="button" class="action-button">下一页</button>`;
+      const [previous, next] = nav.querySelectorAll("button");
+      previous.disabled = !mailCursors.length;
+      next.disabled = !page.next_cursor;
+      nav.addEventListener("click", (event) => {
+        if (actionPending || !nav.isConnected) return;
+        if (event.target === next) mailCursors.push(page.next_cursor);
+        else if (event.target === previous) mailCursors.pop();
+        else return;
+        openMailId = null;
+        renderFeature("mail");
+        els.placeholder.scrollTop = 0;
+      });
+      panel.append(nav);
+    }
+    view.append(panel);
+    redraw();
+  }
+
   async function renderCatalog(container, feature) {
     const view = document.createElement("div");
     view.className = "economy-view";
@@ -716,8 +797,10 @@
     }
     refresh.disabled = true;
     try {
-      const resource = feature === "travel" || feature === "quests" ? feature : "economy";
-      const catalog = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/${resource}`);
+      const resource = ["travel", "quests", "mail"].includes(feature) ? feature : "economy";
+      const query = feature === "mail" && mailCursors.length
+        ? "?before=" + encodeURIComponent(mailCursors[mailCursors.length - 1]) : "";
+      const catalog = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/${resource}${query}`);
       if (!view.isConnected || actionPending) return;
       if (catalog.state_version !== version || version !== state.stateVersion) {
         status.textContent = "角色状态有变化，正在同步…";
@@ -726,6 +809,11 @@
         return;
       }
       status.textContent = currentLocation().name + " · 余额 " + state.copperTotal + " 铜币";
+      if (feature === "mail") {
+        status.textContent = `未读 ${catalog.unread_count} 封 · 余额 ${state.copperTotal} 铜币`;
+        renderMail(view, catalog, version);
+        return;
+      }
       if (feature === "quests") {
         renderQuests(view, catalog.quests, version);
         return;
@@ -743,6 +831,7 @@
       view.append(panel);
       if (feature === "shop") renderExchange(view, catalog, version);
     } catch (error) {
+      if (feature === "mail" && error.code === "VALIDATION_FAILED") mailCursors.length = 0;
       status.textContent = error.message || "目录读取失败，请刷新重试。";
     } finally {
       refresh.disabled = actionPending;
@@ -762,7 +851,7 @@
     els.featureDescription.textContent = copy[feature] || "该模块将在后续阶段接入服务端。";
     els.featureContent.replaceChildren();
     const renderers = {
-      bank: renderBank, rest: renderRest, tactics: renderTactics,
+      bank: renderBank, rest: renderRest, tactics: renderTactics, mail: renderCatalog,
       travel: renderCatalog, shop: renderCatalog, income: renderCatalog, workshop: renderCatalog, quests: renderCatalog,
     };
     (renderers[feature] || renderPendingFeature)(els.featureContent, feature);
@@ -1301,6 +1390,10 @@
   }
 
   function showView(feature) {
+    if (feature === "mail") {
+      mailCursors.length = 0;
+      openMailId = null;
+    }
     state.activeView = feature;
     location.hash = feature === "home" ? "" : feature;
     closePanel();
