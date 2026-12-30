@@ -393,6 +393,12 @@
 .mail-row .mail-body p { margin: 0; color: #514c40; font-size: 14px; line-height: 1.65; white-space: pre-wrap; }
 .mail-row .mail-body span { margin-top: 8px; color: #795818; font-size: 13px; }
 .mail-body .action-button { margin-top: 8px; color: white; background: var(--green); border-color: var(--green-dark); }
+.battle-view { max-width: 960px; margin-top: 18px; }
+.battle-content { display: grid; gap: 14px; margin-top: 14px; }
+.battle-participants { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 10px; }
+.battle-card { padding: 10px 12px; border: 1px solid #d8c795; border-left: 3px solid #a34c3f; background: #f6f1e3; }
+.battle-card strong, .battle-card span { display: block; }
+.battle-card span { margin-top: 4px; color: #81765f; font-size: 13px; }
 .catalog-pagination { align-items: center; color: #685e4c; font-size: 13px; }
 .board-notice { min-width: 0; border: 1px solid #d8c795; border-left: 3px solid #43748a; background: #f6f1e3; }
 .board-notice summary { padding: 10px 12px; color: #4c493f; font-size: 15px; font-weight: 600; cursor: pointer; }

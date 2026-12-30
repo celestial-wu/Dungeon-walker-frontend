@@ -56,7 +56,7 @@
     income: "选择一项工作。技能检定成功后，报酬将存入随身钱包。",
     workshop: "选择配方，使用背包中的材料制作物品。已穿戴的装备不会被消耗。",
     bank: "选择要存取的数量。点击“全部”可填入这一组的全部数量。",
-    tactics: "选择冒险中的战术倾向。战斗结算接入后会使用这项设置。",
+    tactics: "选择战术倾向，查看当前地点的对手并进行单人战斗。",
     rest: "在允许休息的地点恢复生命与伤势。",
     travel: "选择目的地，核对旅费和抵达时段后出发。",
     quests: "在当前地点接取任务。前往目标地点完成探索，再回到任务页领取奖励。",
@@ -412,7 +412,7 @@
   }
 
   function setServerButtonsDisabled() {
-    const selector = '.bag-drop, .bag-use, .bag-equip, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"]';
+    const selector = '.bag-drop, .bag-use, .bag-equip, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="battle-start"], [data-action="battle-attack"]';
     document.querySelectorAll(selector).forEach((button) => {
       button.disabled = !serverReady || actionPending
         || (button.classList.contains("bag-use") && state.character.hpCurrent >= state.character.hpMaximum);
@@ -445,6 +445,123 @@
         + '</strong><span>' + item[2] + "</span></button>"
     )).join("")));
     container.addEventListener("click", handleAction);
+    renderBattlePanel(container);
+  }
+
+  function battleHpText(participant) {
+    return participant.hp_current + " / " + participant.hp_maximum;
+  }
+
+  function renderBattlePanel(container) {
+    const view = document.createElement("div");
+    view.className = "battle-view";
+    view.innerHTML = '<div class="bank-toolbar"><span role="status">正在读取战斗信息…</span><button class="action-button" type="button">刷新</button></div>';
+    container.append(view);
+    const status = view.querySelector('[role="status"]');
+    const refresh = view.querySelector("button");
+    let battlePage = null;
+
+    async function loadBattle() {
+      if (!serverReady || actionPending) {
+        status.textContent = actionPending ? "操作正在提交…" : "冒险状态尚未同步，请稍后刷新。";
+        return;
+      }
+      refresh.disabled = true;
+      try {
+        const page = await apiRequest("/api/v1/game/" + encodeURIComponent(characterId) + "/battle");
+        if (!view.isConnected || actionPending) return;
+        if (page.state_version !== state.stateVersion) {
+          status.textContent = "角色状态有变化，正在同步…";
+          await syncServerState();
+          if (view.isConnected) status.textContent = "战斗信息已变化，请刷新。";
+          return;
+        }
+        battlePage = page;
+        status.textContent = currentLocation().name + " · 服务端战斗规则";
+        view.querySelectorAll(".battle-content").forEach((node) => node.remove());
+        const content = document.createElement("div");
+        content.className = "battle-content";
+        const battle = page.battle;
+        if (battle && battle.status === "active") {
+          const player = battle.participants.player;
+          const npc = battle.participants.npc;
+          const panel = section(
+            "当前战斗",
+            "<p>第 " + battle.round + " 回合 · "
+              + (battle.turn === "player" ? "轮到你行动" : "等待服务端结算") + "</p>"
+              + '<div class="battle-participants">'
+              + '<div class="battle-card"><strong>' + escapeHtml(player.name) + "</strong><span>生命值 "
+              + battleHpText(player) + "</span></div>"
+              + '<div class="battle-card"><strong>' + escapeHtml(npc.name) + "</strong><span>生命值 "
+              + battleHpText(npc) + " · 护甲 " + npc.armor_class + "</span></div>"
+              + '<div class="action-row"><button type="button" class="action-button battle-attack" data-action="battle-attack">普通攻击</button></div>',
+          );
+          const attack = panel.querySelector(".battle-attack");
+          attack.disabled = battle.turn !== "player";
+          content.append(panel);
+        } else if (battle) {
+          const player = battle.participants.player;
+          const npc = battle.participants.npc;
+          content.append(section(
+            battle.status === "won" ? "战斗胜利" : "战斗结束",
+            "<p>" + (battle.status === "won" ? "你击败了" : "你被击败了")
+              + escapeHtml(npc.name) + "。</p>"
+              + '<div class="battle-participants">'
+              + '<div class="battle-card"><strong>' + escapeHtml(player.name) + "</strong><span>生命值 "
+              + battleHpText(player) + "</span></div>"
+              + '<div class="battle-card"><strong>' + escapeHtml(npc.name) + "</strong><span>生命值 "
+              + battleHpText(npc) + "</span></div></div>",
+          ));
+        }
+        const encounterPanel = section("可发起的战斗", '<div class="table-list"></div>');
+        const list = encounterPanel.querySelector(".table-list");
+        page.encounters.forEach((encounter) => {
+          const row = document.createElement("div");
+          row.className = "table-row";
+          row.innerHTML = '<div><strong>' + escapeHtml(encounter.name) + "</strong>"
+            + "<span>生命值 " + encounter.hp + " · 护甲 " + encounter.armor_class
+            + " · 伤害 d" + encounter.player_damage_die + "</span></div>"
+            + '<button type="button" class="action-button battle-start" data-action="battle-start" data-encounter-id="'
+            + escapeHtml(encounter.encounter_id) + '" data-encounter-version="'
+            + escapeHtml(encounter.encounter_version) + '">开始战斗</button>';
+          list.append(row);
+        });
+        if (!page.encounters.length) list.textContent = "当前地点暂无可发起的战斗。";
+        content.append(encounterPanel);
+        view.append(content);
+      } catch (error) {
+        if (view.isConnected) status.textContent = error.message || "战斗信息读取失败，请刷新重试。";
+      } finally {
+        refresh.disabled = actionPending;
+      }
+    }
+
+    refresh.addEventListener("click", () => {
+      void syncServerState().catch(() => {}).then(() => {
+        if (view.isConnected) void loadBattle();
+      });
+    });
+    view.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-action]");
+      if (!button || actionPending || !serverReady) return;
+      if (button.dataset.action === "battle-start") {
+        const encounter = battlePage?.encounters.find((item) => item.encounter_id === button.dataset.encounterId);
+        if (!encounter || state.stateVersion == null) return;
+        confirmAction(
+          { action: "battle.start", payload: {
+            encounter_id: encounter.encounter_id, encounter_version: encounter.encounter_version,
+          }, version: state.stateVersion },
+          "确认战斗", "与" + encounter.name + "开始战斗。战斗中需要逐回合提交普通攻击。",
+        );
+      } else if (button.dataset.action === "battle-attack") {
+        const battle = battlePage?.battle;
+        if (!battle || battle.status !== "active" || battle.turn !== "player") return;
+        void submitGameAction("battle.attack", {
+          battle_id: battle.battle_id, battle_version: battle.battle_version,
+        });
+      }
+    });
+    void loadBattle();
   }
 
   function travelRow(route, version) {
