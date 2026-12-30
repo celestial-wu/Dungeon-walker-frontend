@@ -62,6 +62,7 @@
     quests: "在当前地点接取任务。前往目标地点完成探索，再回到任务页领取奖励。",
     board: "查看全境和当前地点的公告。点击标题展开正文，时间按本地时区显示。",
     mail: "打开邮件查看正文。领取时，铜币存入钱包，物品放入背包。",
+    party: "创建队伍，邀请角色或申请加入。队伍最多 4 人，队长离队时队伍解散。",
   };
 
   const preferences = loadUiPreferences();
@@ -1060,6 +1061,131 @@
     }
   }
 
+  function partyRequestRow(request) {
+    const invitation = request.type === "invitation";
+    const title = invitation
+      ? `来自 ${escapeHtml(request.captain_name || request.requester_name)} 的队伍邀请`
+      : `${escapeHtml(request.requester_name)} 申请加入队伍`;
+    const buttons = '<div class="action-row">'
+      + `<button class="action-button" type="button" data-party-action="party.request.accept" data-request-id="${escapeHtml(request.id)}" data-party-version="${request.party_version}">接受</button>`
+      + `<button class="action-button" type="button" data-party-action="party.request.reject" data-request-id="${escapeHtml(request.id)}" data-party-version="${request.party_version}">${invitation ? "拒绝" : "拒绝申请"}</button>`
+      + "</div>";
+    return `<article class="party-card"><strong>${title}</strong><span>队伍 ID <code>${escapeHtml(request.party_id)}</code></span>${buttons}</article>`;
+  }
+
+  function renderParty(container) {
+    const view = document.createElement("div");
+    view.className = "party-view";
+    view.innerHTML = '<div class="bank-toolbar"><span role="status">正在读取队伍信息…</span><button class="action-button" type="button" data-party-refresh>刷新</button></div><div class="party-content"></div>';
+    container.append(view);
+    const status = view.querySelector('[role="status"]');
+    const content = view.querySelector(".party-content");
+    const refresh = view.querySelector("[data-party-refresh]");
+
+    function pendingSection(title, requests, emptyText) {
+      return `<section class="feature-section"><h3>${title}</h3><div class="party-card-list">${requests.length
+        ? requests.map(partyRequestRow).join("") : `<p>${emptyText}</p>`}</div></section>`;
+    }
+
+    function renderData(data) {
+      const party = data.party;
+      let html = `<section class="feature-section"><h3>我的角色 ID</h3><p>分享此 ID 后，队长可以邀请你的角色。</p><p><code>${escapeHtml(characterId)}</code></p></section>`;
+      if (!party) {
+        html += '<section class="feature-section"><h3>创建队伍</h3><p>创建后你将成为队长。队伍最多 4 人，含队长。</p><button class="action-button" type="button" data-party-action="party.create" data-party-version="0">创建队伍</button></section>';
+        html += '<section class="feature-section"><h3>申请加入</h3><form class="party-form" data-party-form="party.apply" data-party-version="0"><label>队伍 ID<input name="party_id" maxlength="128" required autocomplete="off"></label><button class="action-button" type="submit">提交申请</button></form><p>队伍 ID 由队长分享给成员。</p></section>';
+      } else {
+        const roster = party.members.map((member) => `<article class="party-card"><strong>${escapeHtml(member.name)}${member.role === "captain" ? " · 队长" : ""}</strong><span><code>${escapeHtml(member.character_id)}</code></span></article>`).join("");
+        html += `<section class="feature-section"><h3>队伍成员</h3><p>队伍 ID <code>${escapeHtml(party.id)}</code> · ${party.member_count} / ${party.member_limit} 人</p><div class="party-card-list">${roster}</div></section>`;
+        if (party.is_captain && party.member_count < party.member_limit) {
+          html += `<section class="feature-section"><h3>邀请角色</h3><form class="party-form" data-party-form="party.invite" data-party-version="${party.version}"><label>角色 ID<input name="target_character_id" maxlength="128" required autocomplete="off"></label><button class="action-button" type="submit">发送邀请</button></form></section>`;
+        }
+        html += `<section class="feature-section"><h3>${party.is_captain ? "队伍管理" : "离开队伍"}</h3><p>${party.is_captain ? "队长离队会解散队伍，并取消尚未处理的请求。" : "离队后可以申请加入其他队伍。"}</p><button class="action-button" type="button" data-party-action="party.leave" data-party-version="${party.version}">${party.is_captain ? "解散队伍" : "退出队伍"}</button></section>`;
+      }
+
+      const requests = data.requests || [];
+      const canRespond = party ? party.is_captain : true;
+      const actionable = requests.filter((request) => request.type === "invitation" ? !party : canRespond);
+      if (actionable.length || !party) {
+        html += pendingSection("待处理请求", actionable, "暂无邀请或入队申请。");
+      }
+      if (data.outgoing_requests?.length) {
+        html += `<section class="feature-section"><h3>已发送请求</h3><div class="party-card-list">${data.outgoing_requests.map((request) => `<article class="party-card"><strong>${request.type === "invitation" ? `已邀请 ${escapeHtml(request.target_name)}` : "已提交入队申请"}</strong><span>队伍 ID <code>${escapeHtml(request.party_id)}</code></span></article>`).join("")}</div></section>`;
+      }
+      content.innerHTML = html;
+    }
+
+    async function load() {
+      refresh.disabled = true;
+      status.textContent = "正在读取队伍信息…";
+      try {
+        const data = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/party`);
+        if (!view.isConnected) return;
+        renderData(data);
+        status.textContent = data.party
+          ? `队伍版本 ${data.party.version} · 成员 ${data.party.member_count} / ${data.party.member_limit}`
+          : "当前没有加入队伍。";
+      } catch (error) {
+        if (view.isConnected) status.textContent = error.message || "队伍信息读取失败，请重试。";
+      } finally {
+        if (view.isConnected) refresh.disabled = false;
+      }
+    }
+
+    async function submitPartyAction(actionName, version, payload, button) {
+      if (actionName === "party.leave" && !window.confirm(button.textContent.trim() === "解散队伍"
+        ? "确定解散队伍吗？所有成员都会离队。" : "确定退出队伍吗？")) return;
+      view.querySelectorAll("button, input").forEach((control) => { control.disabled = true; });
+      status.textContent = "正在提交队伍操作…";
+      try {
+        await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/party/actions`, {
+          method: "POST",
+          body: { action: actionName, expected_party_version: version, payload },
+          idempotencyKey: newIdempotencyKey(),
+        });
+        showToast("队伍状态已更新。");
+        await load();
+      } catch (error) {
+        status.textContent = error.message || "队伍操作失败，请刷新后重试。";
+        if (error.code === "PARTY_VERSION_CONFLICT") await load();
+        else view.querySelectorAll("button, input").forEach((control) => { control.disabled = false; });
+      }
+    }
+
+    refresh.addEventListener("click", () => { void load(); });
+    view.addEventListener("submit", async (event) => {
+      const form = event.target.closest("[data-party-form]");
+      if (!form) return;
+      event.preventDefault();
+      const field = form.elements[0];
+      const payload = form.dataset.partyForm === "party.invite"
+        ? { target_character_id: field.value.trim() } : { party_id: field.value.trim() };
+      let version = Number(form.dataset.partyVersion);
+      if (form.dataset.partyForm === "party.apply") {
+        const button = form.querySelector("button");
+        button.disabled = true;
+        status.textContent = "正在核对队伍…";
+        try {
+          const preview = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/party/lookup/${encodeURIComponent(payload.party_id)}`);
+          version = preview.party.version;
+          status.textContent = `${preview.party.captain_name} 的队伍 · ${preview.party.member_count} / ${preview.party.member_limit} 人`;
+        } catch (error) {
+          status.textContent = error.message || "无法读取这支队伍。";
+          button.disabled = false;
+          return;
+        }
+      }
+      void submitPartyAction(form.dataset.partyForm, version, payload, form.querySelector("button"));
+    });
+    view.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-party-action]");
+      if (!button || button.disabled) return;
+      const actionName = button.dataset.partyAction;
+      const payload = button.dataset.requestId ? { request_id: button.dataset.requestId } : {};
+      void submitPartyAction(actionName, Number(button.dataset.partyVersion), payload, button);
+    });
+    void load();
+  }
+
   function renderPendingFeature(container) {
     container.append(section(
       "服务端功能接入中",
@@ -1075,6 +1201,7 @@
     const renderers = {
       bank: renderBank, rest: renderRest, tactics: renderTactics, mail: renderCatalog, board: renderCatalog,
       travel: renderCatalog, shop: renderCatalog, income: renderCatalog, workshop: renderCatalog, quests: renderCatalog,
+      party: renderParty,
     };
     (renderers[feature] || renderPendingFeature)(els.featureContent, feature);
     setServerButtonsDisabled();

@@ -361,6 +361,20 @@
 .feature-section { max-width: 960px; margin-bottom: 18px; }
 .feature-section h3 { margin: 0 0 9px; padding-bottom: 6px; border-bottom: 1px solid var(--rule); color: #704638; font: 600 18px var(--serif); }
 .feature-section p { margin: 7px 0; color: #716b5d; font-size: 14px; }
+.party-view { max-width: 960px; overflow-wrap: anywhere; }
+.party-card-list { display: grid; gap: 8px; }
+.party-card { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid #d8c795; border-left: 3px solid #9a7c3c; background: #f6f1e3; }
+.party-card > strong { color: #4c493f; font-size: 14px; }
+.party-card > span { color: #81765f; font-size: 12px; }
+.party-card code, .party-view code { overflow-wrap: anywhere; color: #55482d; }
+.party-form { display: flex; align-items: end; flex-wrap: wrap; gap: 9px; }
+.party-form label { display: grid; gap: 4px; color: #665c49; font-size: 13px; }
+.party-form input { min-height: 34px; width: min(100%, 34rem); padding: 5px 8px; border: 1px solid #b8ab87; border-radius: 4px; background: #fffdf6; color: var(--ink); }
+@media (max-width: 520px) {
+  .party-form { align-items: stretch; flex-direction: column; }
+  .party-form input { width: 100%; }
+  .party-form .action-button { align-self: start; }
+}
 .choice-grid { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 9px; }
 .choice-button { display: grid; gap: 4px; min-height: 76px; text-align: left; }
 .choice-button span { color: #81765f; font-size: 12px; }
