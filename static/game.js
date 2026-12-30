@@ -452,6 +452,17 @@
     return participant.hp_current + " / " + participant.hp_maximum;
   }
 
+  function battleStrikeSummary(strike, participants) {
+    const actor = participants[strike.actor]?.name || "参战者";
+    const target = participants[strike.target]?.name || "目标";
+    const roll = "d20 " + strike.die + " + " + strike.attack_bonus + " = " + strike.total;
+    if (!strike.hit) return actor + "攻击" + target + "，" + roll + "，未命中（护甲 " + strike.armor_class + "）。";
+    return actor + "攻击" + target + "，" + roll + "，命中（护甲 " + strike.armor_class + "），伤害骰 "
+      + strike.damage_roll + " / d" + strike.damage_die + " " + strike.damage_type
+      + (strike.resisted ? "（抗性生效）" : "") + "，实际伤害 "
+      + strike.damage + "，临时生命吸收 " + strike.absorbed + "，生命减少 " + strike.hp_lost + "。";
+  }
+
   function renderBattlePanel(container) {
     const view = document.createElement("div");
     view.className = "battle-view";
@@ -460,6 +471,7 @@
     const status = view.querySelector('[role="status"]');
     const refresh = view.querySelector("button");
     let battlePage = null;
+    let loadReportPage = null;
 
     async function loadBattle() {
       if (!serverReady || actionPending) {
@@ -482,6 +494,7 @@
         const content = document.createElement("div");
         content.className = "battle-content";
         const battle = page.battle;
+        loadReportPage = null;
         if (battle && battle.status === "active") {
           const player = battle.participants.player;
           const npc = battle.participants.npc;
@@ -512,6 +525,57 @@
               + '<div class="battle-card"><strong>' + escapeHtml(npc.name) + "</strong><span>生命值 "
               + battleHpText(npc) + "</span></div></div>",
           ));
+        }
+        if (battle) {
+          const reportPanel = section(
+            "战斗战报",
+            '<p class="battle-report-status" role="status">点击读取后查看每次攻击和反击。</p>'
+              + '<ol class="battle-report-list"></ol>'
+              + '<button type="button" class="action-button" data-action="battle-report">读取战报</button>',
+          );
+          const reportStatus = reportPanel.querySelector(".battle-report-status");
+          const reportList = reportPanel.querySelector(".battle-report-list");
+          const reportButton = reportPanel.querySelector('[data-action="battle-report"]');
+          loadReportPage = async (button) => {
+            if (!reportPanel.isConnected || reportButton.disabled) return;
+            const cursor = button.dataset.before;
+            const query = "?limit=20" + (cursor ? "&before=" + encodeURIComponent(cursor) : "");
+            reportButton.disabled = true;
+            reportStatus.textContent = "正在读取战斗事件…";
+            try {
+              const report = await apiRequest(
+                "/api/v1/game/" + encodeURIComponent(characterId) + "/battle/"
+                  + encodeURIComponent(battle.battle_id) + "/report" + query,
+              );
+              if (!reportPanel.isConnected || battlePage?.battle?.battle_id !== battle.battle_id) return;
+              report.events.forEach((event) => {
+                const item = document.createElement("li");
+                item.className = "battle-report-event";
+                const heading = document.createElement("strong");
+                heading.textContent = "事件 " + event.version + " · " + timeText(event.created_at);
+                item.append(heading);
+                const detail = document.createElement("span");
+                const strikes = Array.isArray(event.detail?.strikes) ? event.detail.strikes : [];
+                detail.textContent = strikes.length
+                  ? strikes.map((strike) => battleStrikeSummary(strike, battle.participants)).join(" ")
+                  : (event.detail?.message || (event.action === "battle.start" ? "战斗开始。" : "战斗事件。"));
+                item.append(detail);
+                reportList.append(item);
+              });
+              reportStatus.textContent = report.events.length
+                ? (report.next_cursor ? "当前显示较新的事件，可继续加载更早记录。" : "已显示全部战斗事件。")
+                : "这场战斗还没有事件记录。";
+              reportButton.hidden = !report.next_cursor;
+              reportButton.textContent = "加载更早战报";
+              if (report.next_cursor) reportButton.dataset.before = report.next_cursor;
+              else delete reportButton.dataset.before;
+            } catch (error) {
+              if (reportPanel.isConnected) reportStatus.textContent = error.message || "战报读取失败，请重试。";
+            } finally {
+              if (reportPanel.isConnected) reportButton.disabled = false;
+            }
+          };
+          content.append(reportPanel);
         }
         const encounterPanel = section("可发起的战斗", '<div class="table-list"></div>');
         const list = encounterPanel.querySelector(".table-list");
@@ -544,7 +608,9 @@
     view.addEventListener("click", (event) => {
       const button = event.target.closest("[data-action]");
       if (!button || actionPending || !serverReady) return;
-      if (button.dataset.action === "battle-start") {
+      if (button.dataset.action === "battle-report") {
+        if (loadReportPage) void loadReportPage(button);
+      } else if (button.dataset.action === "battle-start") {
         const encounter = battlePage?.encounters.find((item) => item.encounter_id === button.dataset.encounterId);
         if (!encounter || state.stateVersion == null) return;
         confirmAction(
