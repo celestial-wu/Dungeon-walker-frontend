@@ -393,7 +393,14 @@
 .mail-row .mail-body p { margin: 0; color: #514c40; font-size: 14px; line-height: 1.65; white-space: pre-wrap; }
 .mail-row .mail-body span { margin-top: 8px; color: #795818; font-size: 13px; }
 .mail-body .action-button { margin-top: 8px; color: white; background: var(--green); border-color: var(--green-dark); }
-.mail-list + .action-row { align-items: center; color: #685e4c; font-size: 13px; }
+.catalog-pagination { align-items: center; color: #685e4c; font-size: 13px; }
+.board-notice { min-width: 0; border: 1px solid #d8c795; border-left: 3px solid #43748a; background: #f6f1e3; }
+.board-notice summary { padding: 10px 12px; color: #4c493f; font-size: 15px; font-weight: 600; cursor: pointer; }
+.board-notice summary:hover, .board-notice[open] summary { background: #edf3f1; }
+.board-notice summary::marker, .board-notice summary span { color: #255b71; }
+.board-notice summary span { margin-right: 4px; font-size: 13px; }
+.board-notice small { display: block; margin-top: 4px; color: #71634e; font-size: 12px; font-weight: 400; line-height: 1.5; }
+.board-notice p { margin: 0; padding: 10px 12px; border-top: 1px solid #d8c795; color: #514c40; line-height: 1.65; white-space: pre-wrap; }
 #game-toast { position: fixed; right: 22px; bottom: 96px; z-index: 5; max-width: min(360px, calc(100vw - 44px)); padding: 9px 14px; border: 1px solid #8c6b32; border-radius: 4px; color: #4b3b24; background: #fff7dc; box-shadow: 0 4px 12px #44382222; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .18s, transform .18s; }
 #game-toast.visible { opacity: 1; transform: translateY(0); }
 dialog { width: min(420px, calc(100vw - 32px)); border: 1px solid #bda979; border-radius: 5px; padding: 0; color: #4f4b41; background: #fbf8ef; box-shadow: 0 14px 40px #3e332c44; }
@@ -585,7 +592,7 @@ dialog p { margin: 0; color: #716b5d; font-size: 14px; }
   .choice-grid, .bank-columns { grid-template-columns: 1fr; }
   .quest-row { grid-template-columns: 1fr; gap: 8px; }
   .quest-row button { min-height: 38px; }
-  .mail-row button, .mail-list + .action-row button { min-height: 38px; }
+  .mail-row button, .catalog-pagination button { min-height: 38px; }
   .panel-toolbar { align-items: flex-start; flex-direction: column; gap: 3px; }
   .log-toolbar { flex-wrap: wrap; }
   .log-toolbar select { margin-left: 0; }

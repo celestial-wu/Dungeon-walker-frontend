@@ -60,6 +60,7 @@
     rest: "在允许休息的地点恢复生命与伤势。",
     travel: "选择目的地，核对旅费和抵达时段后出发。",
     quests: "在当前地点接取任务。前往目标地点完成探索，再回到任务页领取奖励。",
+    board: "查看全境和当前地点的公告。点击标题展开正文，时间按本地时区显示。",
     mail: "打开邮件查看正文。领取时，铜币存入钱包，物品放入背包。",
   };
 
@@ -70,7 +71,7 @@
   let actionPending = false;
   let syncPromise = null;
   let pendingConfirm = null;
-  const mailCursors = [];
+  const pageCursors = { mail: [], board: [] };
   let openMailId = null;
   let panelReturnView = "home";
   let bagSortMode = "category";
@@ -751,27 +752,51 @@
       if (!page.messages.length) list.textContent = "暂无邮件。";
       list.querySelector(".mail-body")?.scrollIntoView({ block: "nearest" });
     }
-    if (mailCursors.length || page.next_cursor) {
-      const nav = document.createElement("div");
-      nav.className = "action-row";
-      nav.innerHTML = `<button type="button" class="action-button">上一页</button>
-        <span>第 ${mailCursors.length + 1} 页</span><button type="button" class="action-button">下一页</button>`;
-      const [previous, next] = nav.querySelectorAll("button");
-      previous.disabled = !mailCursors.length;
-      next.disabled = !page.next_cursor;
-      nav.addEventListener("click", (event) => {
-        if (actionPending || !nav.isConnected) return;
-        if (event.target === next) mailCursors.push(page.next_cursor);
-        else if (event.target === previous) mailCursors.pop();
-        else return;
-        openMailId = null;
-        renderFeature("mail");
-        els.placeholder.scrollTop = 0;
-      });
-      panel.append(nav);
-    }
+    appendPagination(panel, "mail", page.next_cursor);
     view.append(panel);
     redraw();
+  }
+
+  function appendPagination(panel, feature, nextCursor) {
+    const cursors = pageCursors[feature];
+    if (!cursors.length && !nextCursor) return;
+    const nav = document.createElement("div");
+    nav.className = "action-row catalog-pagination";
+    nav.innerHTML = `<button type="button" class="action-button">上一页</button>
+      <span>第 ${cursors.length + 1} 页</span><button type="button" class="action-button">下一页</button>`;
+    const [previous, next] = nav.querySelectorAll("button");
+    previous.disabled = !cursors.length;
+    next.disabled = !nextCursor;
+    nav.addEventListener("click", (event) => {
+      if (actionPending || !nav.isConnected) return;
+      if (event.target === next) cursors.push(nextCursor);
+      else if (event.target === previous) cursors.pop();
+      else return;
+      if (feature === "mail") openMailId = null;
+      renderFeature(feature);
+      els.placeholder.scrollTop = 0;
+    });
+    panel.append(nav);
+  }
+
+  function renderBoard(view, page) {
+    const panel = section("系统公告", '<div class="table-list"></div>');
+    const list = panel.querySelector(".table-list");
+    const stamp = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+    for (const notice of page.notices) {
+      const row = document.createElement("details");
+      row.className = "board-notice";
+      const scope = notice.location_id === null ? "全境" : "本地";
+      const published = stamp.format(new Date(notice.published_at));
+      const expires = notice.expires_at ? " · 截至 " + stamp.format(new Date(notice.expires_at)) : "";
+      row.innerHTML = `<summary><span>${scope}</span> ${escapeHtml(notice.title)}
+        <small>发布于 ${published}${expires}</small></summary><p></p>`;
+      row.querySelector("p").textContent = notice.body;
+      list.append(row);
+    }
+    if (!page.notices.length) list.textContent = "暂无公告。";
+    appendPagination(panel, "board", page.next_cursor);
+    view.append(panel);
   }
 
   async function renderCatalog(container, feature) {
@@ -784,6 +809,7 @@
     const version = state.stateVersion;
     refresh.addEventListener("click", async () => {
       refresh.disabled = true;
+      if (feature === "board") pageCursors.board.length = 0;
       try {
         await syncServerState();
         if (view.isConnected) renderFeature(feature);
@@ -797,9 +823,9 @@
     }
     refresh.disabled = true;
     try {
-      const resource = ["travel", "quests", "mail"].includes(feature) ? feature : "economy";
-      const query = feature === "mail" && mailCursors.length
-        ? "?before=" + encodeURIComponent(mailCursors[mailCursors.length - 1]) : "";
+      const resource = ["travel", "quests", "mail", "board"].includes(feature) ? feature : "economy";
+      const cursors = pageCursors[feature];
+      const query = cursors?.length ? "?before=" + encodeURIComponent(cursors[cursors.length - 1]) : "";
       const catalog = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/${resource}${query}`);
       if (!view.isConnected || actionPending) return;
       if (catalog.state_version !== version || version !== state.stateVersion) {
@@ -812,6 +838,11 @@
       if (feature === "mail") {
         status.textContent = `未读 ${catalog.unread_count} 封 · 余额 ${state.copperTotal} 铜币`;
         renderMail(view, catalog, version);
+        return;
+      }
+      if (feature === "board") {
+        status.textContent = `${currentLocation().name} · 本页 ${catalog.notices.length} 条`;
+        renderBoard(view, catalog);
         return;
       }
       if (feature === "quests") {
@@ -831,7 +862,15 @@
       view.append(panel);
       if (feature === "shop") renderExchange(view, catalog, version);
     } catch (error) {
-      if (feature === "mail" && error.code === "VALIDATION_FAILED") mailCursors.length = 0;
+      if (!view.isConnected) return;
+      if (error.code === "VALIDATION_FAILED" && pageCursors[feature]?.length) {
+        pageCursors[feature].length = 0;
+        if (feature === "board") {
+          showToast("公告已更新，已返回首页。");
+          renderFeature("board");
+          return;
+        }
+      }
       status.textContent = error.message || "目录读取失败，请刷新重试。";
     } finally {
       refresh.disabled = actionPending;
@@ -851,7 +890,7 @@
     els.featureDescription.textContent = copy[feature] || "该模块将在后续阶段接入服务端。";
     els.featureContent.replaceChildren();
     const renderers = {
-      bank: renderBank, rest: renderRest, tactics: renderTactics, mail: renderCatalog,
+      bank: renderBank, rest: renderRest, tactics: renderTactics, mail: renderCatalog, board: renderCatalog,
       travel: renderCatalog, shop: renderCatalog, income: renderCatalog, workshop: renderCatalog, quests: renderCatalog,
     };
     (renderers[feature] || renderPendingFeature)(els.featureContent, feature);
@@ -1390,10 +1429,8 @@
   }
 
   function showView(feature) {
-    if (feature === "mail") {
-      mailCursors.length = 0;
-      openMailId = null;
-    }
+    if (feature === "mail" || feature === "board") pageCursors[feature].length = 0;
+    if (feature === "mail") openMailId = null;
     state.activeView = feature;
     location.hash = feature === "home" ? "" : feature;
     closePanel();
@@ -1439,6 +1476,7 @@
     state.equipment = snapshot.equipment;
     state.armorClass = snapshot.armor_class;
     state.copperTotal = snapshot.currency?.copper_total_text ?? snapshot.currency?.copper_total ?? null;
+    if (state.currentLocationId !== snapshot.location.id) pageCursors.board.length = 0;
     state.currentLocationId = snapshot.location.id;
     state.currentLocationName = snapshot.location.name;
     state.timeOfDay = snapshot.time_of_day;
