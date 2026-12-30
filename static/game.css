@@ -348,6 +348,11 @@
 .item-row strong, .table-row strong, .quest-row strong, .mail-row strong { display: block; color: #4c493f; font-size: 14px; }
 .item-row span, .table-row span, .quest-row span, .quest-row small, .mail-row p { display: block; margin: 2px 0 0; color: #81765f; font-size: 12px; }
 .item-row > b, .table-row > b { color: #785c25; white-space: nowrap; }
+.quest-row ul { margin: 8px 0 4px; padding-left: 18px; color: #514c40; font-size: 14px; font-variant-numeric: tabular-nums; }
+.quest-row small { color: #795818; font-size: 13px; }
+.quest-row[data-status="complete"] { border-left-color: var(--green); background: #eef3e7; }
+.quest-row[data-status="complete"] button { color: white; background: var(--green); border-color: var(--green-dark); }
+.quest-row[data-status="claimed"] { border-left-color: #afa488; background: #f8f5ec; }
 .row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .action-button, .choice-button { min-height: 31px; padding: 5px 10px; border: 1px solid #a89870; border-radius: 4px; color: #4e5c4a; background: #fbf8ef; font: inherit; font-size: 13px; cursor: pointer; }
 .action-button:hover, .choice-button:hover { border-color: #704638; background: #f1e7d4; }
@@ -573,6 +578,8 @@ dialog p { margin: 0; color: #716b5d; font-size: 14px; }
   .feature-panel-content { padding: 12px 14px 16px; }
   .scene-description { margin-left: 12px; }
   .choice-grid, .bank-columns { grid-template-columns: 1fr; }
+  .quest-row { grid-template-columns: 1fr; gap: 8px; }
+  .quest-row button { min-height: 38px; }
   .panel-toolbar { align-items: flex-start; flex-direction: column; gap: 3px; }
   .log-toolbar { flex-wrap: wrap; }
   .log-toolbar select { margin-left: 0; }

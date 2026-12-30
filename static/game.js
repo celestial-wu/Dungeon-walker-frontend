@@ -59,6 +59,7 @@
     tactics: "选择冒险中的战术倾向。战斗结算接入后会使用这项设置。",
     rest: "在允许休息的地点恢复生命与伤势。",
     travel: "选择目的地，核对旅费和抵达时段后出发。",
+    quests: "在当前地点接取任务。前往目标地点完成探索，再回到任务页领取奖励。",
   };
 
   const preferences = loadUiPreferences();
@@ -636,6 +637,62 @@
     return form;
   }
 
+  function questRow(quest, version) {
+    const row = document.createElement("article");
+    row.className = "quest-row";
+    row.dataset.status = quest.status;
+    const reward = exactValue(quest, "reward_copper");
+    const goals = quest.objectives.map((goal) => (
+      `探索${goal.location_name} · ${goal.progress} / ${goal.required} 次`
+    ));
+    const details = document.createElement("div");
+    details.innerHTML = `<strong>${escapeHtml(quest.title)}</strong><span>${escapeHtml(quest.description)}</span>
+      <ul>${goals.map((text) => "<li>" + escapeHtml(text) + "</li>").join("")}</ul>
+      <small>${quest.status === "claimed" ? "已获得" : "奖励"} ${escapeHtml(reward)} 铜币</small>`;
+    row.append(details);
+    if (quest.status === "claimed") return row;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action-button";
+    row.append(button);
+    if (quest.status === "active") {
+      const here = quest.objectives.some((goal) => (
+        goal.location_id === state.currentLocationId && goal.progress < goal.required
+      ));
+      button.textContent = here ? "去探索" : "查看路线";
+      button.addEventListener("click", () => showView(here ? "explore" : "travel"));
+    } else {
+      const accept = quest.status === "available";
+      button.textContent = accept ? "接取任务" : "领取奖励";
+      button.addEventListener("click", () => {
+        if (!row.isConnected || actionPending || !serverReady || version !== state.stateVersion) return;
+        const payload = { quest_id: quest.quest_id };
+        if (accept) payload.quest_version = quest.quest_version;
+        const message = accept
+          ? `接取「${quest.title}」？${goals.join("、")}。完成后可领取 ${reward} 铜币。`
+          : `领取「${quest.title}」的 ${reward} 铜币奖励？奖励将存入随身钱包。`;
+        confirmAction({ action: accept ? "quest.accept" : "quest.claim", payload, version }, button.textContent, message);
+      });
+    }
+    return row;
+  }
+
+  function renderQuests(view, quests, version) {
+    const groups = { complete: "待领奖", active: "进行中", available: "可接取", claimed: "已领取" };
+    if (!quests.length) {
+      view.append(section("任务", "<p>当前地点暂无可接取的任务，也没有已接取的任务。</p>"));
+      return;
+    }
+    for (const [status, title] of Object.entries(groups)) {
+      const entries = quests.filter((quest) => quest.status === status);
+      if (!entries.length) continue;
+      const panel = section(title, '<div class="table-list"></div>');
+      const list = panel.querySelector(".table-list");
+      entries.forEach((quest) => list.append(questRow(quest, version)));
+      view.append(panel);
+    }
+  }
+
   async function renderCatalog(container, feature) {
     const view = document.createElement("div");
     view.className = "economy-view";
@@ -659,13 +716,18 @@
     }
     refresh.disabled = true;
     try {
-      const resource = feature === "travel" ? "travel" : "economy";
+      const resource = feature === "travel" || feature === "quests" ? feature : "economy";
       const catalog = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/${resource}`);
       if (!view.isConnected || actionPending) return;
       if (catalog.state_version !== version || version !== state.stateVersion) {
         status.textContent = "角色状态有变化，正在同步…";
         await syncServerState();
         if (view.isConnected) status.textContent = "目录与角色版本不一致，请刷新。";
+        return;
+      }
+      status.textContent = currentLocation().name + " · 余额 " + state.copperTotal + " 铜币";
+      if (feature === "quests") {
+        renderQuests(view, catalog.quests, version);
         return;
       }
       const [title, entries] = {
@@ -678,7 +740,6 @@
         feature === "travel" ? travelRow(entry, version) : economyRow(feature, entry, version),
       ));
       if (!entries.length) list.textContent = "当前地点暂无" + title + "。";
-      status.textContent = currentLocation().name + " · 余额 " + state.copperTotal + " 铜币";
       view.append(panel);
       if (feature === "shop") renderExchange(view, catalog, version);
     } catch (error) {
@@ -702,7 +763,7 @@
     els.featureContent.replaceChildren();
     const renderers = {
       bank: renderBank, rest: renderRest, tactics: renderTactics,
-      travel: renderCatalog, shop: renderCatalog, income: renderCatalog, workshop: renderCatalog,
+      travel: renderCatalog, shop: renderCatalog, income: renderCatalog, workshop: renderCatalog, quests: renderCatalog,
     };
     (renderers[feature] || renderPendingFeature)(els.featureContent, feature);
     setServerButtonsDisabled();
