@@ -28,10 +28,19 @@
     characterToggle: document.querySelector(".mobile-character"),
     more: document.querySelector(".more-button"),
     log: document.querySelector('[role="log"]'),
+    earlier: document.getElementById("earlier-logs"),
+    guide: document.getElementById("location-guide"),
     filter: document.getElementById("log-filter"),
     detail: document.getElementById("log-detail-toggle"),
     newLog: document.getElementById("new-log-indicator"),
     start: document.getElementById("start-exploration"),
+    site: document.getElementById("exploration-site"),
+    rounds: document.getElementById("exploration-rounds"),
+    threshold: document.getElementById("retreat-threshold"),
+    autoRest: document.getElementById("auto-rest"),
+    preview: document.getElementById("exploration-preview"),
+    stop: document.getElementById("run-stop"),
+    sync: document.getElementById("run-sync"),
     controls: document.getElementById("exploration-controls"),
     status: document.getElementById("exploration-status"),
     statusTitle: document.getElementById("exploration-status-title"),
@@ -77,6 +86,9 @@
   let panelReturnView = "home";
   let bagSortMode = "category";
   let toastTimer = null;
+  let countdownTimer = null;
+  let failedResolution = null;
+  let syncedAt = 0;
 
   function readJson(id) {
     try {
@@ -111,6 +123,8 @@
       stateVersion: null,
       copperTotal: null,
       nextLogCursor: 0,
+      earlierCursor: null,
+      guide: null,
       currentLocationId: "camp",
       currentLocationName: "冒险者营地",
       timeOfDay: "day",
@@ -123,7 +137,8 @@
         tactic: "balanced",
       },
       logs: [],
-      exploration: null,
+      adventure: null,
+      activeBattleId: null,
     };
   }
 
@@ -247,7 +262,7 @@
   function logDetailText(log) {
     const detail = log.detail;
     if (!detail || typeof detail !== "object") return typeof detail === "string" ? detail : "";
-    if (detail.action === "exploration.start") {
+    if (detail.experience_awarded != null && detail.damage_taken != null) {
       return `获得 ${detail.experience_awarded} XP · 受到 ${detail.damage_taken} 点伤害 · 伤势 ${detail.injuries_after}`;
     }
     if (detail.action === "rest.start") {
@@ -259,7 +274,7 @@
     if (detail.action === "travel.move") {
       return `旅行 ${detail.travel_minutes} 分钟 · ${exactValue(detail, "cost_copper")} 铜币 · ${detail.time_of_day === "day" ? "白昼" : "入夜"}`;
     }
-    if (detail.action === "income.start") {
+    if (detail.skill_id && detail.die != null) {
       const skill = bootstrap.skill_names?.[detail.skill_id] || "技能";
       const bonus = exactValue(detail, "bonus");
       const modifier = bonus.startsWith("-") ? "− " + bonus.slice(1) : "+ " + bonus;
@@ -271,13 +286,55 @@
     return "";
   }
 
+  function mergeLogPage(page, direction) {
+    const incoming = page.logs.map(mapLog);
+    if (direction === "latest") {
+      state.logs = incoming;
+      state.unreadLog = false;
+    } else {
+      const known = new Set(state.logs.map((item) => item.id));
+      const added = incoming.filter(({ id }) => !known.has(id) && known.add(id));
+      if (direction === "before") state.logs.unshift(...added);
+      else if (added.length) {
+        state.logs.push(...added);
+        state.unreadLog = true;
+      }
+    }
+    if (direction !== "after") state.earlierCursor = page.previous_log_cursor ?? null;
+    if (direction !== "before") state.nextLogCursor = page.next_log_cursor;
+  }
+
+  async function loadEarlierLogs() {
+    const cursor = state.earlierCursor;
+    if (cursor == null || els.earlier.disabled) return;
+    els.earlier.disabled = true;
+    try {
+      const query = new URLSearchParams({ log_before: cursor, log_limit: 100, include_inventory: 0 });
+      const page = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/state?${query}`);
+      if (cursor !== state.earlierCursor) return;
+      const top = els.log.scrollTop;
+      const height = els.log.scrollHeight;
+      mergeLogPage(page, "before");
+      renderLogs();
+      els.log.scrollTop = top + els.log.scrollHeight - height;
+      els.log.focus({ preventScroll: true });
+    } catch (error) {
+      showToast(error.message || "历史日志读取失败，请重试。");
+    } finally {
+      els.earlier.disabled = false;
+    }
+  }
+
   function renderLogs() {
     if (!els.log) return;
+    els.earlier.hidden = state.earlierCursor == null;
+    const top = els.log.scrollTop;
     const filter = els.filter?.value || "all";
     els.log.replaceChildren();
     const visibleLogs = state.logs.filter((item) => filter === "all" || item.type === filter);
     visibleLogs.forEach((item) => {
       const node = document.createElement("p");
+      node.dataset.logId = item.id;
       node.className = "log-" + item.type;
       const detail = logDetailText(item);
       node.innerHTML = '<span class="log-time">' + escapeHtml(timeText(item.createdAt)) + "</span>"
@@ -291,6 +348,7 @@
       empty.textContent = state.logs.length ? "当前筛选下没有记录。" : "还没有冒险记录。完成探索、休息或旅行后，记录会显示在这里。";
       els.log.append(empty);
     }
+    els.log.scrollTop = top;
     els.newLog.hidden = !state.unreadLog;
   }
 
@@ -306,6 +364,7 @@
   }
 
   function renderSidebar() {
+    document.querySelectorAll("[data-recovery-summary]").forEach((panel) => renderResources(panel));
     if (state.equipment) {
       const values = {
         ac: state.armorClass,
@@ -356,8 +415,117 @@
     if (place) place.textContent = currentLocation().name;
   }
 
+  const serviceNames = {
+    quests: "任务", income: "赚取收入", shop: "店铺", workshop: "工坊", bank: "银行",
+    rest: "休息", travel: "旅行", board: "公告板", explore: "探索", tactics: "战术", mail: "邮箱",
+  };
+
+  function serviceHint(feature) {
+    const service = state.guide?.services?.[feature];
+    const places = (service?.locations || []).map((id) => locations[id]?.name || id).join("、");
+    const name = serviceNames[feature];
+    switch (service?.status) {
+      case "closed": return name + "暂未开放。";
+      case "empty": return "当前地点暂无" + name + "内容。";
+      case "elsewhere": return "当地没有此服务，可前往" + places + "。";
+      case "locked": return service.minimum_level > state.character.level
+        ? "需达到 " + service.minimum_level + " 级。" : "当前职业或技能不符合条件。";
+      case "sold_out": return "商品已售罄或已达个人限购上限。";
+      case "completed": return "已领取全部可用委托奖励。";
+      case "error": return name + "读取失败，请刷新重试。";
+      default: return "";
+    }
+  }
+
+  function viewLink(feature, label = serviceNames[feature]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "guide-link";
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      if (feature === "bag" || feature === "character") openPanel(feature);
+      else showView(feature);
+    });
+    return button;
+  }
+
+  function renderGuide() {
+    const guide = state.guide;
+    els.guide.replaceChildren();
+    els.guide.hidden = state.activeView === "explore";
+    if (!serverReady || !guide) {
+      els.guide.textContent = "正在等待服务器同步，无法读取当地服务。";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "guide-link";
+      retry.textContent = "重新读取";
+      retry.addEventListener("click", () => syncServerState().catch(() => markServerUnavailable("同步失败，请重试。")));
+      els.guide.append(retry);
+      return;
+    }
+    const line = (text, className = "") => {
+      const p = document.createElement("p");
+      p.textContent = text;
+      p.className = className;
+      els.guide.append(p);
+    };
+    const home = state.currentLocationId === "camp";
+    const run = state.adventure?.run;
+    if (run?.reason) line(run.name + " · " + run.reason);
+    if (state.activeBattleId) {
+      line((run?.status === "battle" ? run.name : "独立陪练") + " · 战斗中，其他行动暂停。");
+      els.guide.append(viewLink("tactics", "继续战斗"));
+      return;
+    }
+    if (state.logs.at(-1)?.detail?.battle_id || ["fled", "lost", "encounter"].includes(run?.stop_reason)) {
+      els.guide.append(viewLink("tactics", "查看战报"));
+    }
+    if (busyRun()) {
+      line(`${run.name} · 第 ${run.round_no}/${run.round_limit} 轮。行动期间可以查看背包、角色和日志。`);
+      return;
+    }
+    const route = guide.return_route;
+    if (needsEscort()) {
+      line("危险探索已经暂停，可免费返回营地，长休可减轻一层伤势。");
+      els.guide.append(escortButton());
+    }
+    if (!home) {
+      const returnText = route
+        ? `回营${route.cost_copper ? "需 " + exactValue(route, "cost_copper") + " 铜币" : "免费"}`
+        : "当前没有直达营地的路线";
+      line(`沿途可能受伤，请在出发前确认探索点风险。${returnText}。`);
+      for (const site of state.adventure?.sites || []) {
+        line(siteDescription(site));
+      }
+    }
+    for (const quest of guide.quests.slice(0, 3)) {
+      const goals = quest.objectives.map((goal) => goal.location_name + " " + goal.progress + "/" + goal.required);
+      const prefix = { available: "可接取", active: "进行中", complete: "待领取" }[quest.status];
+      line(`${prefix} · ${quest.title} · ${goals.join("、")} · ${exactValue(quest, "reward_copper")} 铜币`);
+    }
+    if (home && !guide.quests.length) line("营地休整 · " + serviceHint("quests") + "出发前可查看旅行路线。");
+    const links = document.createElement("div");
+    links.className = "guide-links";
+    const choices = home ? ["quests", "income", "shop", "workshop", "bank", "rest", "travel"]
+      : ["explore", "quests", "travel", "rest"];
+    for (const feature of choices) {
+      const hint = serviceHint(feature);
+      const label = feature === "travel" && route ? "回营路线" : serviceNames[feature];
+      if (!hint || guide.services[feature]?.status === "completed") links.append(viewLink(feature, label));
+      else if (feature === "quests" && !home && !guide.quests.length) line(hint);
+      else if (feature === "shop" && guide.services.shop.status === "sold_out") line(hint);
+    }
+    if (guide.notice) links.append(viewLink("board", "公告 · " + guide.notice.title));
+    const unclaimed = (guide.outstanding?.mail || 0) + (guide.outstanding?.pending || 0);
+    if (unclaimed) links.append(viewLink("mail", "待领战利品 " + unclaimed + " 件"));
+    els.guide.append(links);
+    const latest = state.logs.at(-1);
+    if (latest) line("最近 · " + latest.message, "guide-notice");
+  }
+
   function renderScene() {
     const place = currentLocation();
+    renderGuide();
     els.sceneTitle.innerHTML = '<svg class="game-icon" aria-hidden="true"><use href="#camp"></use></svg>' + escapeHtml(place.name);
     els.sceneDescription.textContent = place.description;
     els.sceneTime.innerHTML = '<svg class="game-icon" aria-hidden="true"><use href="#rest"></use></svg>'
@@ -369,35 +537,131 @@
       const levelText = place.level ? "地区等级 " + place.level + " · 风险 " + place.risk + " · " : "";
       description.textContent = levelText + "探索结果由服务端结算并写入日志。";
     }
+    renderExplorationOptions();
+  }
+
+  function busyRun() {
+    return state.adventure?.run?.status === "waiting";
+  }
+
+  function readOnlyBag() {
+    return busyRun() || Boolean(state.activeBattleId);
+  }
+
+  function runKeys(run) {
+    return { run_id: run.run_id, round_no: run.round_no, run_version: run.run_version };
+  }
+
+  function planLabel(rounds) {
+    return rounds === 1 ? "只做 1 次" : `连续 ${rounds} 次`;
+  }
+
+  function planText(seconds, rounds) {
+    return `${planLabel(rounds)}，每轮 ${seconds} 秒，合计 ${seconds * rounds} 秒，无需铜币或补给。`
+      + (rounds === 1 ? "完成后不自动续做。" : `每轮自动继续，离线最多补算 ${state.adventure.offline_rounds} 轮。`)
+      + "到期前可取消，到期后停止会先结算本轮。";
+  }
+
+  function populateRounds(select, limit = state.adventure?.max_rounds || 1) {
+    if (select.childElementCount === limit) return;
+    select.replaceChildren();
+    for (let count = 1; count <= limit; count++) {
+      const option = document.createElement("option");
+      option.value = String(count);
+      option.textContent = planLabel(count);
+      select.append(option);
+    }
+    select.value = "1";
+  }
+
+  function chosenSite() {
+    return state.adventure?.sites?.find((site) => site.site_id === els.site.value);
+  }
+
+  function siteDescription(site) {
+    if (!site.discovered) return site.name + " · 未发现 · " + site.reason;
+    const progress = site.progress === 100 ? "已完成，可重复探索" : `${site.progress}% · 每轮 +${site.step}%`;
+    const drops = site.drops.length ? " · 可获得" + site.drops.join("、") : "";
+    const unlock = site.unlocks.length ? " · 首次完成解锁" + site.unlocks.join("、") : "";
+    const encounter = site.encounter ? " · 首战" + site.encounter + "，获胜才有收益，战后停止续探" : "";
+    return `${site.name} · ${site.minimum_level} 级 · ${site.risk}风险 · ${progress}${drops}${unlock}${encounter}`;
+  }
+
+  function selectedRecovery() {
+    return { below_percent: Number(els.threshold.value) || 0, auto_rest: Boolean(els.autoRest.checked) };
+  }
+
+  function recoveryPlan() {
+    const policy = selectedRecovery();
+    const threshold = policy.below_percent ? "生命低于 " + policy.below_percent + "%、" : "";
+    return threshold + "倒地或满伤势时停止。" + (policy.auto_rest
+      ? "条件允许时免费回营休整 1 次，不扣补给，不自动再出发。" : "不自动休整。");
+  }
+
+  function renderExplorationOptions() {
+    const sites = state.adventure?.sites || [];
+    const selected = els.site.value;
+    els.site.replaceChildren();
+    for (const site of sites) {
+      const option = document.createElement("option");
+      option.value = site.site_id;
+      option.textContent = site.name + (site.available ? " · " + site.progress + "%" : " · 未开放");
+      els.site.append(option);
+    }
+    els.site.value = sites.some((site) => site.site_id === selected) ? selected : sites[0]?.site_id || "";
+    const site = chosenSite();
+    populateRounds(els.rounds, site?.encounter ? 1 : undefined);
+    els.preview.textContent = site?.available ? siteDescription(site) + "。" + planText(site.duration_seconds, Number(els.rounds.value)) + recoveryPlan()
+      : site?.reason || "当前没有可用探索点。";
+  }
+
+  function remainingSeconds(run, elapsedMs) {
+    return Math.max(0, Math.ceil((run.due_at - state.adventure.server_time_ms - elapsedMs) / 1000));
+  }
+
+  async function resolveCurrentRound() {
+    const run = state.adventure?.run;
+    if (!busyRun() || actionPending || !serverReady) return;
+    const key = run.run_id + "/" + run.round_no;
+    failedResolution = key;
+    const response = await submitGameAction("adventure.resolve", runKeys(run));
+    if (response) failedResolution = null;
+    renderStatus();
   }
 
   function renderStatus() {
-    const expedition = state.exploration;
-    els.start.disabled = !serverReady || actionPending || state.character.hpCurrent <= 0;
-    els.start.textContent = state.character.hpCurrent <= 0
-      ? "生命值不足"
-      : actionPending && expedition?.status === "running" ? "探索结算中…" : "开始探索";
-    if (!expedition) {
-      els.status.hidden = true;
-      return;
+    window.clearTimeout(countdownTimer);
+    const run = state.adventure?.run;
+    const active = busyRun();
+    els.site.disabled = els.rounds.disabled = readOnlyBag() || actionPending || !serverReady;
+    els.autoRest.disabled = els.threshold.disabled = els.site.disabled;
+    els.start.disabled = els.site.disabled || !chosenSite()?.available;
+    els.start.textContent = active ? "行动中" : planLabel(Number(els.rounds.value) || 1);
+    els.status.hidden = !active;
+    if (!active) return;
+    const remaining = remainingSeconds(run, performance.now() - syncedAt);
+    const percent = Math.max(0, Math.min(100, Math.floor(100 * (1 - remaining / run.duration_seconds))));
+    const manual = failedResolution === run.run_id + "/" + run.round_no;
+    els.statusTitle.textContent = `${run.name} · 第 ${run.round_no}/${run.round_limit} 轮`;
+    els.statusDetail.textContent = !serverReady ? "连接中断，请重新同步。" : remaining
+      ? `剩余 ${remaining} 秒 · ${run.round_no < run.round_limit ? "到期自动续做" : "本轮结束后停止"}`
+      : actionPending ? "正在确认结算…" : "本轮已到期，请同步结果。";
+    els.progress.value = percent;
+    els.percent.textContent = percent + "%";
+    els.stop.disabled = actionPending || !serverReady;
+    els.stop.textContent = remaining ? "停止行动" : "结算并停止";
+    els.sync.hidden = serverReady && (!manual || remaining > 0);
+    els.sync.disabled = actionPending;
+    if (serverReady && !actionPending && !manual && !document.hidden) {
+      countdownTimer = window.setTimeout(remaining ? renderStatus : resolveCurrentRound, remaining ? 500 : 0);
     }
-    els.status.hidden = false;
-    if (expedition.status === "complete") {
-      els.statusTitle.textContent = "探索完成";
-      els.statusDetail.textContent = expedition.message || "结果已写入服务端日志。";
-      els.progress.value = 100;
-      els.percent.textContent = "100%";
-      return;
-    }
-    els.statusTitle.textContent = "正在结算探索";
-    els.statusDetail.textContent = "正在向服务端提交探索请求";
-    els.progress.value = 50;
-    els.percent.textContent = "…";
   }
 
   function updateNavigation() {
     els.buttons.forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.feature === state.activeView));
+      button.disabled = readOnlyBag() && !["home", "bag", "character"].includes(button.dataset.feature)
+        && !(state.activeBattleId && button.dataset.feature === "tactics");
     });
   }
 
@@ -415,8 +679,11 @@
   function setServerButtonsDisabled() {
     const selector = '.bag-drop, .bag-use, .bag-equip, .bag-sort button, [data-action="short-rest"], [data-action="long-rest"], [data-action="tactic"], [data-action="battle-start"], [data-action="battle-attack"]';
     document.querySelectorAll(selector).forEach((button) => {
-      button.disabled = !serverReady || actionPending
+      button.disabled = !serverReady || actionPending || readOnlyBag()
         || (button.classList.contains("bag-use") && state.character.hpCurrent >= state.character.hpMaximum);
+    });
+    document.querySelectorAll("[data-turn]").forEach((button) => {
+      button.disabled = !serverReady || actionPending || !state.activeBattleId || Boolean(button.dataset.unavailable);
     });
     if (actionPending) {
       els.featureContent.querySelectorAll(".bank-view button, .bank-view input, .economy-view button").forEach((control) => {
@@ -425,22 +692,93 @@
     }
   }
 
+  function needsEscort() {
+    return state.currentLocationId !== "camp" && (state.character.hpCurrent <= 0
+      || state.character.injuries >= (state.recovery?.max_injuries || 3));
+  }
+
+  function escortButton() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "guide-link";
+    button.textContent = "免费护送回营";
+    button.addEventListener("click", () => confirmAction({
+      action: "recovery.return", payload: {}, version: state.stateVersion,
+    }, "紧急回营", "免费返回营地。抵达后请在休息页选择恢复项目。"));
+    return button;
+  }
+
+  function renderResources(panel) {
+    panel.replaceChildren();
+    const cycles = { short: "短休", long: "长休", explore: "探索轮", battle: "战斗轮" };
+    for (const resource of state.recovery?.resources || []) {
+      const row = document.createElement("p");
+      row.textContent = `${resource.name} ${resource.remaining}/${resource.maximum} · ${cycles[resource.refresh]}恢复`;
+      panel.append(row);
+    }
+    for (const effect of state.recovery?.effects || []) {
+      const row = document.createElement("p");
+      row.textContent = `${effect.category} · ${effect.name} · 剩余 ${effect.remaining} 次${cycles[effect.tick_on]}`
+        + (effect.damage ? ` · 每次受到 ${effect.damage} 点伤害` : "");
+      panel.append(row);
+    }
+  }
+
+  function restText(quote) {
+    const parts = [`生命 ${quote.hp_before} → ${quote.hp_after}`, `伤势 ${quote.injuries_before} → ${quote.injuries_after}`];
+    parts.push(quote.cost_copper ? `${quote.cost_copper} 铜币` : "免费");
+    if (quote.supply_name) parts.push("消耗 " + quote.supply_name + " × 1");
+    if (quote.refresh.length) parts.push("刷新 " + quote.refresh.map((resource) => resource.name).join("、"));
+    if (quote.effects.length) parts.push("推进 " + quote.effects.map((effect) => effect.name).join("、"));
+    parts.push(quote.time_of_day === "day" ? "结束时为白昼" : "结束时为夜晚");
+    return parts.join(" · ");
+  }
+
   function renderRest(container) {
-    container.append(section(
-      "恢复生命",
-      '<p>短休恢复 25% 生命值，长休恢复全部生命值并减少一次伤势。规则由服务端执行。</p>'
-        + '<div class="action-row">' + action("短休", "short-rest") + action("长休", "long-rest") + "</div>",
-    ));
-    container.addEventListener("click", handleAction);
+    if (!serverReady || !state.recovery) {
+      container.append(section("休息", "<p>请等待同步恢复状态。</p>"));
+      return;
+    }
+    const version = state.stateVersion;
+    if (state.guide?.services?.rest.status !== "open") {
+      if (needsEscort()) container.append(escortButton());
+    } else for (const quote of state.recovery.rest) {
+      const title = quote.kind === "short" ? "短休" : "长休";
+      const text = restText(quote);
+      const panel = section(title, "<p>" + escapeHtml(text) + "</p>");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "action-button";
+      button.disabled = !quote.available || actionPending;
+      button.textContent = quote.available ? "开始" + title : quote.reason;
+      button.addEventListener("click", () => confirmAction({
+        action: "rest.start", payload: { kind: quote.kind, rest_version: quote.rest_version }, version,
+      }, "确认" + title, text));
+      panel.append(button);
+      container.append(panel);
+    }
+    const aid = state.recovery.resources.find((r) => r.resource_id === "field-aid");
+    if (!aid) return;
+    const available = state.character.hpCurrent > 0 && state.character.hpCurrent < state.character.hpMaximum;
+    const panel = section("野外急救", "<p>可在战斗外恢复 2 点生命。每次长休刷新，倒地时只能先回营。</p>");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action-button";
+    button.textContent = `急救 · 可用 ${aid.remaining}/${aid.maximum}`;
+    button.disabled = !available || !aid.remaining || actionPending;
+    button.addEventListener("click", () => confirmAction({ action: "recovery.aid", payload: {}, version },
+      "使用野外急救", "消耗 1 次急救，最多恢复 2 点生命。"));
+    panel.append(button);
+    container.append(panel);
   }
 
   function renderTactics(container) {
     const choices = [
-      ["careful", "谨慎", "选择谨慎倾向"],
-      ["balanced", "均衡", "选择均衡倾向"],
-      ["aggressive", "激进", "选择激进倾向"],
+      ["careful", "谨慎", "生命不高于三分之一时撤离，低于一半时先用敷料"],
+      ["balanced", "均衡", "生命低于一半时先用敷料，缺少则进攻"],
+      ["aggressive", "激进", "优先普通攻击"],
     ];
-    container.append(section("战斗倾向", choices.map((item) => (
+    if (!state.activeBattleId) container.append(section("战斗倾向", choices.map((item) => (
       '<button class="choice-button ' + (state.character.tactic === item[0] ? "selected" : "")
         + '" data-action="tactic" data-id="' + item[0] + '"><strong>' + item[1]
         + '</strong><span>' + item[2] + "</span></button>"
@@ -462,6 +800,27 @@
       + strike.damage_roll + " / d" + strike.damage_die + " " + strike.damage_type
       + (strike.resisted ? "（抗性生效）" : "") + "，实际伤害 "
       + strike.damage + "，临时生命吸收 " + strike.absorbed + "，生命减少 " + strike.hp_lost + "。";
+  }
+
+  function battleControls(battle) {
+    const from = battle.source?.kind === "explore"
+      ? battle.source.name + " · 探索第 " + battle.source.round_no + " 轮，获胜才结算" : "独立陪练 · 无探索收益";
+    const supplies = battle.supplies;
+    const controls = [["attack", "普通攻击"], ["use", "使用敷料"], ["auto", "自动一步"], ["flee", "撤离"]];
+    return "<p>" + escapeHtml(from) + "</p><p>" + escapeHtml(battle.next_decision?.message || "")
+      + "</p><p>蓝芦敷料 × " + escapeHtml(supplies.available) + " · "
+      + escapeHtml(supplies.reason || ("恢复 " + supplies.heal_hp + " HP，用后敌方反击")) + "</p>"
+      + '<div class="action-row">' + controls.map(([key, label]) => {
+        const disabled = battle.turn !== "player" || (key === "use" && supplies.reason);
+        return '<button type="button" class="action-button" data-turn="' + key + '" data-action="battle-turn"'
+          + (disabled ? ' disabled data-unavailable="1"' : "") + ">" + label + "</button>";
+      }).join("") + "</div>";
+  }
+
+  function battleDetail(detail, participants) {
+    const strikes = Array.isArray(detail?.strikes) ? detail.strikes : [];
+    return [detail?.message, ...strikes.map((strike) => battleStrikeSummary(strike, participants))]
+      .filter(Boolean).join(" ") || "战斗事件。";
   }
 
   function renderBattlePanel(container) {
@@ -508,24 +867,28 @@
               + battleHpText(player) + "</span></div>"
               + '<div class="battle-card"><strong>' + escapeHtml(npc.name) + "</strong><span>生命值 "
               + battleHpText(npc) + " · 护甲 " + npc.armor_class + "</span></div>"
-              + '<div class="action-row"><button type="button" class="action-button battle-attack" data-action="battle-attack">普通攻击</button></div>',
+              + "</div>" + battleControls(battle) + "<p>" + escapeHtml(battle.last_event.message) + "</p>",
           );
-          const attack = panel.querySelector(".battle-attack");
-          attack.disabled = battle.turn !== "player";
           content.append(panel);
         } else if (battle) {
           const player = battle.participants.player;
           const npc = battle.participants.npc;
           content.append(section(
-            battle.status === "won" ? "战斗胜利" : "战斗结束",
-            "<p>" + (battle.status === "won" ? "你击败了" : "你被击败了")
-              + escapeHtml(npc.name) + "。</p>"
+            { won: "战斗胜利", lost: "战斗败北", fled: "已撤离" }[battle.status] || "战斗结束",
+            "<p>" + escapeHtml(battle.last_event.message) + "</p>"
               + '<div class="battle-participants">'
               + '<div class="battle-card"><strong>' + escapeHtml(player.name) + "</strong><span>生命值 "
               + battleHpText(player) + "</span></div>"
               + '<div class="battle-card"><strong>' + escapeHtml(npc.name) + "</strong><span>生命值 "
               + battleHpText(npc) + "</span></div></div>",
           ));
+          if (needsEscort()) content.append(escortButton());
+          else if (state.currentLocationId !== "camp") content.append(viewLink("travel", "查看回程"));
+          else content.append(viewLink("rest", "查看休息"));
+          if (battle.last_event?.settlement?.item_reward?.destination === "mail"
+              || battle.last_event?.settlement?.item_reward?.destination === "pending") {
+            content.append(viewLink("mail", "查看战利品"));
+          }
         }
         if (battle) {
           const reportPanel = section(
@@ -556,10 +919,7 @@
                 heading.textContent = "事件 " + event.version + " · " + timeText(event.created_at);
                 item.append(heading);
                 const detail = document.createElement("span");
-                const strikes = Array.isArray(event.detail?.strikes) ? event.detail.strikes : [];
-                detail.textContent = strikes.length
-                  ? strikes.map((strike) => battleStrikeSummary(strike, battle.participants)).join(" ")
-                  : (event.detail?.message || (event.action === "battle.start" ? "战斗开始。" : "战斗事件。"));
+                detail.textContent = battleDetail(event.detail, battle.participants);
                 item.append(detail);
                 reportList.append(item);
               });
@@ -578,7 +938,7 @@
           };
           content.append(reportPanel);
         }
-        const encounterPanel = section("可发起的战斗", '<div class="table-list"></div>');
+        const encounterPanel = section("独立陪练 · 不发探索奖励", '<div class="table-list"></div>');
         const list = encounterPanel.querySelector(".table-list");
         page.encounters.forEach((encounter) => {
           const row = document.createElement("div");
@@ -592,7 +952,7 @@
           list.append(row);
         });
         if (!page.encounters.length) list.textContent = "当前地点暂无可发起的战斗。";
-        content.append(encounterPanel);
+        if (battle?.status !== "active") content.append(encounterPanel);
         view.append(content);
       } catch (error) {
         if (view.isConnected) status.textContent = error.message || "战斗信息读取失败，请刷新重试。";
@@ -618,17 +978,25 @@
           { action: "battle.start", payload: {
             encounter_id: encounter.encounter_id, encounter_version: encounter.encounter_version,
           }, version: state.stateVersion },
-          "确认战斗", "与" + encounter.name + "开始战斗。战斗中需要逐回合提交普通攻击。",
+          "确认陪练", "与" + encounter.name + "开始独立陪练。无奖励，受伤和用物会保留。",
         );
-      } else if (button.dataset.action === "battle-attack") {
+      } else if (button.dataset.action === "battle-turn" && !button.disabled) {
         const battle = battlePage?.battle;
         if (!battle || battle.status !== "active" || battle.turn !== "player") return;
-        void submitGameAction("battle.attack", {
-          battle_id: battle.battle_id, battle_version: battle.battle_version,
-        });
+        const payload = { battle_id: battle.battle_id, battle_version: battle.battle_version };
+        const name = "battle." + button.dataset.turn;
+        if (name === "battle.flee") confirmAction({ action: name, payload, version: state.stateVersion },
+          "确认撤离", "撤离后保留已有损伤和消耗，本场没有通关奖励。");
+        else void submitGameAction(name, payload);
       }
     });
     void loadBattle();
+  }
+
+  function routeDescription(route) {
+    const via = route.via?.length ? "经停" + route.via.map((stop) => stop.name).join("、") : "直达";
+    const back = route.destination_id === "camp" ? "本次免费回营" : route.free_return ? "可免费回营" : "暂无直达回营路线";
+    return `${via} · ${back}`;
   }
 
   function travelRow(route, version) {
@@ -642,7 +1010,7 @@
     }
     const after = BigInt(state.copperTotal) - BigInt(cost);
     const arrival = route.arrival_time_of_day === "day" ? "白昼" : "入夜";
-    const timing = `耗时 ${route.travel_minutes} 分钟，预计${arrival}抵达`;
+    const timing = `${routeDescription(route)} · 路程共 ${route.travel_minutes} 分钟（游戏内），${arrival}抵达`;
     const balance = after < 0n ? `还差 ${-after} 铜币` : `预计剩余 ${after} 铜币`;
     const payment = `旅费 ${cost} 铜币，${balance}`;
     const detail = [route.region, "最低等级 " + route.minimum_level, timing].filter(Boolean).join(" · ");
@@ -742,6 +1110,58 @@
     view.append(panel);
   }
 
+  function ingredientPreview(ingredients) {
+    return ingredients.map((item) => {
+      const need = BigInt(exactValue(item, "quantity"));
+      const available = BigInt(exactValue(item, "available"));
+      const shortage = need > available ? need - available : 0n;
+      const bank = exactValue(item, "bank");
+      const reserved = exactValue(item, "reserved");
+      const note = shortage ? " · 还缺 " + shortage : " · 已备齐";
+      return {
+        text: `${item.name} · 背包可用 ${available}/${need} · 银行 ${bank} · 保留 ${reserved}${note}`,
+        shortage, sources: shortage ? item.sources : [],
+      };
+    });
+  }
+
+  function addRecipePreview(form, entry) {
+    const preview = ingredientPreview(entry.ingredients);
+    const missing = preview.some((item) => item.shortage);
+    const row = form.querySelector(".row-actions");
+    const info = document.createElement("div");
+    info.className = "ingredients";
+    const sources = new Map();
+    for (const item of preview) {
+      const text = document.createElement("span");
+      text.textContent = item.text;
+      if (item.shortage) text.className = "shortage";
+      info.append(text);
+      for (const source of item.sources) sources.set(source.label, source.feature);
+    }
+    row.before(info);
+    const needCoins = BigInt(exactValue(entry, "cost_copper")) > BigInt(state.copperTotal);
+    if (needCoins) sources.set("赚取收入", "income");
+    const submit = row.querySelector("button");
+    submit.disabled = missing || needCoins;
+    if (submit.disabled) submit.textContent = missing ? "缺少材料" : "铜币不足";
+    for (const [label, feature] of sources) {
+      if (feature === "shop" && state.guide?.services?.shop?.status === "sold_out") continue;
+      if (feature === "workshop") {
+        const link = document.createElement("button");
+        link.type = "button";
+        link.className = "guide-link";
+        link.textContent = label;
+        link.addEventListener("click", () => {
+          const target = [...els.featureContent.querySelectorAll("[data-output-name]")].find((item) =>
+            label === "在工坊制作" + item.dataset.outputName);
+          target?.focus();
+        });
+        row.append(link);
+      } else row.append(viewLink(feature, label));
+    }
+  }
+
   function economyRow(feature, entry, version) {
     const form = document.createElement("form");
     form.className = "item-row";
@@ -765,7 +1185,7 @@
       const check = `${entry.skill}检定，成功率 ${entry.success_percent}%`;
       const reward = exactValue(entry, "reward_copper");
       const time = entry.advance_time ? "耗时 1 个时段" : "时段不变";
-      detail = `${check} · 成功可得 ${reward} 铜币 · ${time}`;
+      detail = `${check} · 成功可得 ${reward} 铜币 · ${time}` + (entry.duration_seconds ? ` · 每轮 ${entry.duration_seconds} 秒` : "");
       const timing = entry.advance_time ? "无论成败，都会推进一个时段。" : "完成后时段不变。";
       incomeMessage = `${check}。成功可得 ${reward} 铜币，失败无报酬。${timing}`;
     }
@@ -775,12 +1195,26 @@
         <button type="submit" class="action-button">${label}</button>
       </div>`;
     if (isShop && entry.remaining === 0) {
-      form.querySelector(".row-actions").remove();
+      const row = form.querySelector(".row-actions");
+      row.replaceChildren("已售罄或已达限购上限");
+      if (entry.id === "buy-gauze") row.append(viewLink("workshop", "用 2 份蓝芦织净布"));
       return form;
+    }
+    if (isWorkshop) {
+      form.tabIndex = -1;
+      form.dataset.outputName = entry.name;
+      addRecipePreview(form, entry);
+    }
+    if (feature === "income" && entry.duration_seconds) {
+      const rounds = document.createElement("select");
+      rounds.setAttribute("aria-label", "工作轮数");
+      populateRounds(rounds);
+      form.querySelector(".row-actions").prepend(rounds);
     }
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (actionPending || !serverReady || !form.isConnected) return;
+      if (form.querySelector('[type="submit"]')?.disabled) return;
       if (isShop) {
         const text = form.querySelector("input").value.trim();
         try {
@@ -818,8 +1252,12 @@
         confirmAction({ action: "craft.start", payload, version }, "确认制作",
           `消耗${materials}和 ${cost} 铜币，制作${entry.name} × ${exactValue(entry, "quantity")}。制作后预计剩余 ${after} 铜币。` + timing);
       } else {
-        const payload = { activity_id: entry.id, activity_version: entry.activity_version };
-        confirmAction({ action: "income.start", payload, version }, label + " · " + entry.name, incomeMessage);
+        const rounds = Number(form.querySelector("select")?.value || 1);
+        const payload = entry.duration_seconds
+          ? { kind: "income", activity_id: entry.id, preview_version: entry.activity_version, rounds }
+          : { activity_id: entry.id, activity_version: entry.activity_version };
+        confirmAction({ action: entry.duration_seconds ? "adventure.start" : "income.start", payload, version },
+          label + " · " + entry.name, incomeMessage + (entry.duration_seconds ? planText(entry.duration_seconds, rounds) : ""));
       }
     });
     return form;
@@ -868,7 +1306,7 @@
   function renderQuests(view, quests, version) {
     const groups = { complete: "待领奖", active: "进行中", available: "可接取", claimed: "已领取" };
     if (!quests.length) {
-      view.append(section("任务", "<p>当前地点暂无可接取的任务，也没有已接取的任务。</p>"));
+      view.append(section("任务", "<p>" + escapeHtml(serviceHint("quests") || "暂无可接取的任务。") + "</p>"));
       return;
     }
     for (const [status, title] of Object.entries(groups)) {
@@ -928,7 +1366,62 @@
     return row;
   }
 
+  function pendingRewardLabel(item) {
+    return item.name + " × " + exactValue(item, "quantity");
+  }
+
+  function addPendingRewards(view, version) {
+    const panel = section("待领战利品", "<p>邮箱附件已满时，战利品会保留在这里。腾出背包空间后即可取回。</p>");
+    const list = document.createElement("div");
+    list.className = "mail-list";
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "action-button";
+    panel.append(list, more);
+    view.append(panel);
+    let cursor = null;
+    async function load() {
+      more.disabled = true;
+      more.textContent = "读取中…";
+      try {
+        const query = cursor ? "?before=" + encodeURIComponent(cursor) : "";
+        const resource = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/rewards${query}`);
+        if (!panel.isConnected || actionPending) return;
+        if (version !== resource.state_version || version !== state.stateVersion) {
+          await syncServerState();
+          if (panel.isConnected) renderFeature("mail");
+          return;
+        }
+        for (const reward of resource.rewards) {
+          const row = document.createElement("article");
+          row.className = "mail-row";
+          const label = pendingRewardLabel(reward);
+          const claim = document.createElement("button");
+          claim.type = "button";
+          claim.className = "action-button";
+          claim.textContent = "取回背包";
+          claim.addEventListener("click", () => confirmAction({
+            action: "reward.claim", version, payload: { delivery_id: reward.delivery_id },
+          }, "取回战利品", `将${label}放进背包？若容量不足，物品仍会保留。`));
+          row.append(label, claim);
+          list.append(row);
+        }
+        cursor = resource.next_cursor;
+        more.hidden = !cursor;
+        more.textContent = "查看更多待领战利品";
+        if (!list.childElementCount) panel.remove();
+      } catch (error) {
+        more.textContent = "读取失败，点击重试";
+      } finally {
+        more.disabled = false;
+      }
+    }
+    more.addEventListener("click", load);
+    void load();
+  }
+
   function renderMail(view, page, version) {
+    if (state.guide?.outstanding?.pending) addPendingRewards(view, version);
     const panel = section("收件箱", '<div class="mail-list"></div>');
     const list = panel.querySelector(".mail-list");
     function redraw() {
@@ -1042,7 +1535,7 @@
       entries.forEach((entry) => list.append(
         feature === "travel" ? travelRow(entry, version) : economyRow(feature, entry, version),
       ));
-      if (!entries.length) list.textContent = "当前地点暂无" + title + "。";
+      if (!entries.length) list.textContent = serviceHint(feature) || "当前地点暂无" + title + "。";
       view.append(panel);
       if (feature === "shop") renderExchange(view, catalog, version);
     } catch (error) {
@@ -1225,8 +1718,14 @@
   function renderFeature(feature) {
     const button = document.querySelector('[data-feature="' + CSS.escape(feature) + '"]');
     els.featureTitle.textContent = button ? button.textContent.trim() : feature;
-    els.featureDescription.textContent = copy[feature] || "该模块将在后续阶段接入服务端。";
+    els.featureDescription.textContent = copy[feature] || "此功能暂未开放。";
     els.featureContent.replaceChildren();
+    const hint = serverReady && serviceHint(feature);
+    if (hint) {
+      els.featureDescription.textContent = hint;
+      if (state.guide.services[feature].status === "elsewhere") els.featureContent.append(viewLink("travel", "查看路线"));
+      if (feature === "bank") return;
+    }
     const renderers = {
       bank: renderBank, rest: renderRest, tactics: renderTactics, mail: renderCatalog, board: renderCatalog,
       travel: renderCatalog, shop: renderCatalog, income: renderCatalog, workshop: renderCatalog, quests: renderCatalog,
@@ -1475,7 +1974,7 @@
 
     function setBusy(busy) {
       refresh.disabled = more.disabled = busy;
-      sortControls.disabled = busy || total < 2;
+      sortControls.disabled = readOnlyBag() || busy || total < 2;
     }
 
     async function reloadStaleBag() {
@@ -1559,13 +2058,13 @@
             <button type="button" class="bag-drop" aria-haspopup="dialog"
               aria-label="丢弃第 ${group} 组的${escapeHtml(name)}">丢弃</button>
             <strong>${escapeHtml(name)}</strong>
-            <b>× ${escapeHtml(stack.quantity_text ?? stack.quantity)}</b>`;
+            <b>× ${escapeHtml(stack.quantity_text ?? stack.quantity)} · 可用 ${escapeHtml(availableQuantity(stack))}</b>`;
           const drop = item.querySelector(".bag-drop");
           drop.disabled = actionPending;
           drop.addEventListener("click", () => confirmDrop(stack, group, page.state_version));
-          drop.hidden = availableQuantity(stack) === "0";
+          drop.hidden = readOnlyBag() || availableQuantity(stack) === "0";
           if (!drop.hidden) addItemUseButton(item, stack, group, page.state_version);
-          addEquipmentButton(item, stack, page.state_version);
+          if (!readOnlyBag()) addEquipmentButton(item, stack, page.state_version);
           list.append(item);
         });
         status.textContent = "已显示 " + list.childElementCount + " / " + page.total_stacks + " 组";
@@ -1601,7 +2100,7 @@
     form.className = "item-row";
     form.innerHTML = `
       <div><strong>${escapeHtml(name)}</strong><span>${escapeHtml(stack.display?.type || "")}${stack.equipped_slot ? " · 已装备 1 件，显示可存数量" : ""}</span></div>
-      <b>× ${escapeHtml(available)}</b>
+      <b>可用 ${escapeHtml(available)} / ${escapeHtml(stack.quantity_text ?? stack.quantity)}</b>
       <div class="row-actions">
         <label>数量 <input type="text" inputmode="numeric" autocomplete="off" value="1"
           aria-label="${escapeHtml(name)}的${label}数量"></label>
@@ -1628,7 +2127,8 @@
         input.select();
         return;
       }
-      void submitGameAction(actionName, { stack_id: stack.id, quantity }, `已${label}${name} × ${text}。`);
+      confirmAction({ action: actionName, payload: { stack_id: stack.id, quantity }, version: state.stateVersion },
+        "确认" + label, `${label}${name} × ${text}？制作材料只从背包扣除。`);
     });
     return form;
   }
@@ -1768,6 +2268,8 @@
   }
 
   function showView(feature) {
+    if (busyRun() && feature !== "home") feature = "home";
+    if (state.activeBattleId && !["home", "tactics"].includes(feature)) feature = "tactics";
     if (feature === "mail" || feature === "board") pageCursors[feature].length = 0;
     if (feature === "mail") openMailId = null;
     state.activeView = feature;
@@ -1777,6 +2279,8 @@
     els.adventureView.hidden = !isLog;
     els.placeholder.hidden = isLog;
     els.controls.hidden = feature !== "explore";
+    els.guide.hidden = feature === "explore";
+    if (isLog && state.logs.length) els.log.scrollTop = els.log.scrollHeight;
     if (isLog) els.featureContent.replaceChildren();
     else renderFeature(feature);
     updateNavigation();
@@ -1800,13 +2304,28 @@
   }
 
   async function performServerSync({ replaceLogs = false } = {}) {
-    const logAfter = replaceLogs ? 0 : state.nextLogCursor;
-    const query = new URLSearchParams({ log_after: String(logAfter), log_limit: "100", include_inventory: "0" });
-    const response = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/state?${query}`);
+    const initial = replaceLogs || state.stateVersion == null;
+    let response;
+    let direction = initial ? "latest" : "after";
+    do {
+      const cursor = direction === "latest" ? { log_latest: 1 } : { log_after: state.nextLogCursor };
+      const query = new URLSearchParams({ ...cursor, log_limit: 100, include_inventory: 0, include_guide: 1 });
+      response = await apiRequest(`/api/v1/game/${encodeURIComponent(characterId)}/state?${query}`);
+      if (!Array.isArray(response.logs) || !response.state?.character || !response.state.hp || !response.state.location
+          || (response.has_newer_logs && response.next_log_cursor <= state.nextLogCursor)) {
+        throw new ApiError("INVALID_RESPONSE", "服务端冒险状态或日志不完整。");
+      }
+      mergeLogPage(response, direction);
+      direction = "after";
+    } while (response.has_newer_logs);
     const snapshot = response.state;
-    if (!snapshot || !snapshot.character || !snapshot.hp || !snapshot.location) {
-      throw new ApiError("INVALID_RESPONSE", "服务端冒险状态缺少必要字段。");
-    }
+    state.guide = snapshot.guide;
+    state.recovery = snapshot.recovery;
+    state.adventure = snapshot.adventure || null;
+    const enteringBattle = snapshot.active_battle_id && state.activeBattleId !== snapshot.active_battle_id;
+    state.activeBattleId = snapshot.active_battle_id || null;
+    syncedAt = performance.now();
+    if (busyRun() && !["home", "bag", "character"].includes(state.activeView)) showView("home");
 
     const previousLevel = state.character.level;
     const previousVersion = state.stateVersion;
@@ -1828,23 +2347,11 @@
       tactic: snapshot.tactic_id,
     };
 
-    const incomingLogs = (response.logs || []).map(mapLog);
-    if (replaceLogs) {
-      state.logs = incomingLogs;
-      state.unreadLog = false;
-    } else {
-      const existingIds = new Set(state.logs.map((item) => item.id));
-      incomingLogs.forEach((item) => {
-        if (!existingIds.has(item.id)) {
-          state.logs.push(item);
-          state.unreadLog = true;
-        }
-      });
-    }
-    state.nextLogCursor = response.next_log_cursor ?? state.nextLogCursor;
     const needsRefresh = !serverReady || previousVersion !== state.stateVersion;
     serverReady = true;
+    if (enteringBattle && state.activeView !== "tactics") showView("tactics");
     renderAll();
+    if (initial) els.log.scrollTop = els.log.scrollHeight;
     if (!actionPending && needsRefresh) refreshVisibleFeature();
     if (state.activeView === "bag" && needsRefresh) renderBag();
 
@@ -1899,7 +2406,10 @@
       } else {
         showToast(error.message || "操作未完成。");
       }
-      if (error.code === "STATE_VERSION_CONFLICT" || error.code === "NETWORK_ERROR" || error.status >= 500) {
+      if (["STATE_VERSION_CONFLICT", "NETWORK_ERROR", "RUN_CHANGED", "ROUND_NOT_DUE", "ADVENTURE_IN_PROGRESS",
+        "SITE_CHANGED", "INCOME_ACTIVITY_CHANGED", "QUEST_CHANGED", "CRAFT_RECIPE_CHANGED", "SHOP_OFFER_CHANGED",
+        "TRAVEL_ROUTE_CHANGED", "REST_CHANGED", "BATTLE_TURN_CONFLICT", "BATTLE_IN_PROGRESS",
+        "ENCOUNTER_CHANGED"].includes(error.code) || error.status >= 500) {
         try {
           await syncAfterAction();
           if (error.code === "STATE_VERSION_CONFLICT") showToast("角色状态已变化，已重新同步。请核对后再操作。");
@@ -1916,28 +2426,21 @@
     }
   }
 
-  async function startExploration() {
-    if (!serverReady || actionPending || state.character.hpCurrent <= 0) return;
-    state.exploration = { status: "running" };
-    renderStatus();
-    const response = await submitGameAction("exploration.start", { location_id: state.currentLocationId });
-    if (response?.result) {
-      state.exploration = { status: "complete", message: response.result.message };
-    } else {
-      state.exploration = null;
-    }
-    renderStatus();
+  function startExploration() {
+    const site = chosenSite();
+    if (!serverReady || actionPending || readOnlyBag() || !site?.available) return;
+    const rounds = Number(els.rounds.value);
+    const payload = { kind: "explore", site_id: site.site_id, preview_version: site.preview_version, rounds,
+      recovery: selectedRecovery() };
+    confirmAction({ action: "adventure.start", payload, version: state.stateVersion },
+      "探索 · " + site.name, siteDescription(site) + "。" + planText(site.duration_seconds, rounds) + recoveryPlan());
   }
 
   function handleAction(event) {
     const button = event.target.closest("[data-action]");
     if (!button) return;
     const actionName = button.dataset.action;
-    if (actionName === "short-rest") {
-      void submitGameAction("rest.start", { kind: "short" });
-    } else if (actionName === "long-rest") {
-      void submitGameAction("rest.start", { kind: "long" });
-    } else if (actionName === "tactic") {
+    if (actionName === "tactic") {
       void submitGameAction("tactic.set", { tactic_id: button.dataset.id });
     }
   }
@@ -1965,7 +2468,7 @@
       return;
     }
     const result = await submitGameAction(task.action, task.payload);
-    if (result && task.action === "travel.move") showView("home");
+    if (result && ["travel.move", "adventure.start", "recovery.return"].includes(task.action)) showView("home");
   }
 
   function setMenu(open) {
@@ -2005,6 +2508,25 @@
   els.panelClose.addEventListener("click", closePanel);
   els.returnButton.addEventListener("click", () => showView("home"));
   els.start.addEventListener("click", () => { void startExploration(); });
+  els.earlier.addEventListener("click", loadEarlierLogs);
+  for (const select of [els.site, els.rounds, els.threshold, els.autoRest]) select.addEventListener("change", () => {
+    renderExplorationOptions();
+    renderStatus();
+  });
+  els.stop.addEventListener("click", () => {
+    const run = state.adventure?.run;
+    if (!busyRun() || actionPending) return;
+    confirmAction({ action: "adventure.stop", payload: runKeys(run), version: state.stateVersion },
+      "停止" + run.name, "保留已结算收益。未到期的本轮会取消，已到期则先结算本轮。");
+  });
+  els.sync.addEventListener("click", () => {
+    if (serverReady) void resolveCurrentRound();
+    else void syncServerState().catch(() => markServerUnavailable("请稍后重试。"));
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) window.clearTimeout(countdownTimer);
+    else if (!actionPending) void syncServerState().catch(() => markServerUnavailable("无法恢复行动，请重试。"));
+  });
   els.filter.addEventListener("change", () => { save(); renderLogs(); });
   els.detail.addEventListener("click", () => {
     state.mechanismDetailsVisible = !state.mechanismDetailsVisible;

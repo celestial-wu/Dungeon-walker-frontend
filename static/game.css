@@ -231,7 +231,26 @@
 }
 .log-toolbar button:hover { background: #ead7bb; }
 .log-toolbar button:focus-visible { outline: 2px solid #96702b; outline-offset: 2px; }
-.log-entries { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.log-entries {
+  display: grid; gap: 10px; overflow-wrap: anywhere; max-height: 43dvh;
+  overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; align-content: start;
+}
+.log-toolbar { flex-wrap: wrap; }
+.location-guide {
+  margin: 0 0 16px; padding: 10px 14px; border-left: 3px solid #577c45;
+  background: #608e4812; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere;
+}
+.location-guide p { margin: 0 0 5px; }
+.location-guide .guide-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.guide-links button, .guide-link {
+  font: inherit; color: #315937; border: 1px solid #a2b590; background: #faf9ee;
+  padding: 4px 10px; border-radius: 5px; cursor: pointer;
+}
+.guide-links button:hover, .guide-link:hover { background: #e5eedc; }
+.guide-links button:disabled { opacity: .72; cursor: default; }
+.location-guide .guide-notice { color: #75531b; font-size: 13px; margin-top: 6px; }
+.log-entries .log-warning { color: #823c2c; border-color: #a94f3a; background: #a94f3a10; }
+.log-entries .log-reward { color: #526021; border-color: #6a8435; background: #a7bb571a; }
 .log-entries p {
   margin: 0;
   padding: 8px 14px;
@@ -354,6 +373,9 @@
 .quest-row[data-status="complete"] button { color: white; background: var(--green); border-color: var(--green-dark); }
 .quest-row[data-status="claimed"] { border-left-color: #afa488; background: #f8f5ec; }
 .row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.ingredients { grid-column: 1 / -1; }
+.ingredients span { color: #3e613b; font-size: 13px; }
+.ingredients .shortage { color: #8d4325; }
 .action-button, .choice-button { min-height: 31px; padding: 5px 10px; border: 1px solid #a89870; border-radius: 4px; color: #4e5c4a; background: #fbf8ef; font: inherit; font-size: 13px; cursor: pointer; }
 .action-button:hover, .choice-button:hover { border-color: #704638; background: #f1e7d4; }
 .action-button:disabled, .choice-button:disabled { cursor: not-allowed; opacity: .58; }
@@ -460,6 +482,14 @@ dialog p { margin: 0; color: #716b5d; font-size: 14px; }
 }
 .exploration-controls h3 { margin: 0 0 3px; color: #593e24; font: 600 17px var(--serif); }
 .exploration-controls p { margin: 0; color: #766f60; font-size: 12px; }
+.run-settings { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; }
+.run-settings label { font-size: 14px; color: #504834; }
+.run-settings select, .row-actions select {
+  border: 1px solid #baad8a; background: #fffaf0; color: #413821;
+  min-height: 34px; padding: 4px; max-width: 100%; font: inherit; border-radius: 4px;
+}
+.feature-nav .feature-button:disabled { opacity: .46; cursor: default; }
+.exploration-status button[hidden] { display: none; }
 .exploration-start {
   display: inline-flex;
   align-items: center;
@@ -481,7 +511,7 @@ dialog p { margin: 0; color: #716b5d; font-size: 14px; }
   grid-column: 2;
   grid-row: 3;
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) minmax(120px, 2fr) 44px;
+  grid-template-columns: minmax(150px, 1fr) minmax(80px, 2fr) 44px auto auto;
   align-items: center;
   gap: 15px;
   min-height: 58px;
@@ -595,7 +625,9 @@ dialog p { margin: 0; color: #716b5d; font-size: 14px; }
   .mobile-character[aria-expanded="true"] + .adventure-panel { display: none; }
   .adventure-panel { grid-column: 1; grid-row: 3; }
   .adventure-panel.with-feature-panel { grid-template-rows: minmax(150px, .6fr) minmax(170px, .8fr); }
-  .exploration-status { grid-column: 1; grid-row: 4; grid-template-columns: minmax(105px, 1fr) minmax(70px, 1.5fr) 38px; gap: 9px; min-height: 54px; padding-inline: 14px; }
+  .exploration-status { grid-column: 1; grid-row: 4; grid-template-columns: minmax(0, 1fr) 40px auto auto; gap: 6px; min-height: 54px; padding-inline: 12px; }
+  .exploration-status-copy { grid-column: 1 / -1; }
+  .exploration-status-copy span { white-space: normal; }
   .scene-heading { margin: 16px 0 12px; }
   .scene-heading h2 { font-size: 20px; }
   .log-entries { gap: 8px; }
